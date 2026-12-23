@@ -31,6 +31,13 @@ final class ConnectApi implements ClientInterface {
   public array $calls = [];
 
   /**
+   * Last query string received for each API path.
+   *
+   * @var array<string, string>
+   */
+  public array $queries = [];
+
+  /**
    * The site public key captured by the connect-start request.
    */
   private ?string $publicKey = NULL;
@@ -117,6 +124,7 @@ final class ConnectApi implements ClientInterface {
     $path = $request->getUri()->getPath();
     $body = json_decode((string) $request->getBody(), TRUE) ?: [];
     $this->calls[] = [$path, $body];
+    $this->queries[$path] = $request->getUri()->getQuery();
     return match ($path) {
       '/v1/drupal/connect/start' => $this->start($body),
       '/v1/drupal/connect/verify' => $this->verify($body),

@@ -32,6 +32,17 @@ final class Plan {
     $days = is_string($ends) && strtotime($ends) !== FALSE ? max(0, (int) ceil((strtotime($ends) - time()) / 86400)) : NULL;
     $available = $this->settings->trialAvailable();
     $active = $this->settings->enforcementAllowed();
+    if ($active && $state === 'plan') {
+      $name = ucfirst((string) ($entitlement['plan'] ?? ''));
+      $text = $entitlement['plan'] === 'free'
+        ? $this->t('Free plan: enforcement active for 50 governed actions a month. After that, actions run in Shadow Mode until next month, or until you upgrade.')
+        : $this->t('@plan plan: enforcement active.', ['@plan' => $name]);
+      $subscribe = $entitlement['subscribe_url'] ?? NULL;
+      if (is_string($subscribe) && str_starts_with($subscribe, 'https://')) {
+        $text .= ' <a href="' . htmlspecialchars($subscribe) . '">' . $this->t('Upgrade') . '</a>';
+      }
+      return (string) $text;
+    }
     $text = match ($available ? 'trial_available' : ($active ? $state : 'expired')) {
       'trial_available' => $this->t('Your free 14-day enforcement trial starts when you choose “Enforce this one”. Actions currently run in Shadow.'),
       'trial' => $this->t('Free enforcement trial: @days days left.', ['@days' => $days ?? '?']),

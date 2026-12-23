@@ -81,6 +81,7 @@ final class Local implements Authority {
     }
     $dossierId = Intent::uuid();
     $this->sign($dossierId, $outcome, $signals);
+    // The sandbox and replay request SHADOW, including simulated Enforce runs.
     return Decision::fromResponse([
       'outcome' => $outcome,
       'confidence' => 1,
@@ -88,12 +89,12 @@ final class Local implements Authority {
       'objective_profile' => 'demo',
       'dossier_id' => $dossierId,
       'evaluation_id' => Intent::uuid(),
-      'mode' => 'SHADOW',
+      'mode' => $request->mode,
       'fallback_to_legacy' => FALSE,
       'idempotent_replay' => FALSE,
       'reason_codes' => $reason === NULL ? [] : [$reason],
       'governance_metrics' => ['override_drift_rate' => 0, 'governance_tension_index' => 0, 'boundary_volatility_score' => 0, 'decision_volume_under_governance' => 0],
-    ]);
+    ], NULL, $request->mode);
   }
 
   /**

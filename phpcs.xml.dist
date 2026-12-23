@@ -7,6 +7,7 @@
   <rule ref="Drupal">
     <!-- Repository naming (AGENTS.md, rules/coding.rules.md): one-word names, no type suffixes. -->
     <exclude name="Drupal.Classes.InterfaceName.InterfaceSuffix"/>
+    <exclude name="Generic.NamingConventions.InterfaceNameSuffix.Missing"/>
     <exclude name="Drupal.Arrays.Array.LongLineDeclaration"/>
     <exclude name="Drupal.Files.LineLength.TooLong"/>
   </rule>

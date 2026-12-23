@@ -9,6 +9,7 @@ use Decionis\Client\Decision\Action;
 use Drupal\decionis\Entity\Decision;
 use Drupal\decionis\Gate\Context;
 use Drupal\decionis\Gate\Gate;
+use Drupal\decionis\Gate\Ledger;
 use Drupal\decionis\Gate\Settings;
 use Drupal\decionis\Gate\Authority;
 use Drupal\decionis\Report\Summary;
@@ -109,6 +110,54 @@ final class GateTest extends KernelTestBase {
     $this->assertSame('blocked', $held->effect);
     $this->assertContains('APPROVAL_NOT_AVAILABLE', $held->reasons);
     $this->assertSame('blocked', $this->gate(new Scripted('ESCALATE'), 'enforce')->effect);
+  }
+
+  /**
+   * Checks a live refund through the store's own gate, outside any scope.
+   */
+  private function live(Scripted $authority, string $mode): Outcome {
+    $this->config('decionis.settings')->set('mode', $mode)->save();
+    $this->container->get('state')->set(Settings::ENTITLEMENT, ['enforcement' => TRUE, 'state' => 'paid']);
+    $gate = new Gate($authority, $this->container->get(Settings::class), $this->container->get(Ledger::class));
+    $refund = Action::refund(['type' => 'HUMAN', 'id' => 'drupal:user:x'], 'drupal', 'drupal:refund:2:0:10', '2', 10.0, 'EUR');
+    return $gate->check($refund, new Context('refund_request', 'refund_form', FALSE, 'commerce_payment', '2', 10.0, 'EUR'));
+  }
+
+  /**
+   * Tests that a live action in Enforce is a governed action on the plan.
+   */
+  public function testLiveEnforceAsksInEnforcement(): void {
+    $authority = new Scripted('REJECT');
+    $outcome = $this->live($authority, 'enforce');
+    $this->assertSame('ENFORCEMENT', $authority->requested);
+    $this->assertSame('enforce', $outcome->mode);
+    $this->assertSame('blocked', $outcome->effect);
+  }
+
+  /**
+   * Tests that a plan answering in Shadow Mode lets the action run, recorded.
+   */
+  public function testPlanShadowAnswerRunsAndSaysWhy(): void {
+    $authority = new Scripted('REJECT', TRUE, 'SHADOW');
+    $outcome = $this->live($authority, 'enforce');
+    $this->assertSame('ENFORCEMENT', $authority->requested);
+    $this->assertSame('shadow', $outcome->mode);
+    $this->assertTrue($outcome->proceeds());
+    $this->assertSame('BLOCK', $outcome->verdict?->value);
+    $this->assertContains(Gate::PLAN_SHADOW_REASON, $outcome->reasons);
+    $this->assertNotNull($outcome->logId);
+  }
+
+  /**
+   * Tests that Shadow, the sandbox and replay never ask in Enforcement.
+   */
+  public function testOnlyLiveEnforceIsMetered(): void {
+    $shadow = new Scripted('APPROVE');
+    $this->live($shadow, 'shadow');
+    $this->assertSame('SHADOW', $shadow->requested);
+    $scoped = new Scripted('REJECT');
+    $this->assertSame('blocked', $this->gate($scoped, 'enforce')->effect);
+    $this->assertSame('SHADOW', $scoped->requested, 'a scoped run acts on the verdict but is not metered');
   }
 
   /**

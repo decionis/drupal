@@ -26,6 +26,11 @@ final class Gate {
   public const LOG_MS = 15;
 
   /**
+   * Why an action in Enforce ran unchecked: the plan answered in Shadow Mode.
+   */
+  public const PLAN_SHADOW_REASON = 'PLAN_SHADOW_MODE';
+
+  /**
    * A forced mode, authority and source while within() runs.
    *
    * @var array{string, Authority, string, ?string, ?string, string}|null
@@ -210,9 +215,20 @@ final class Gate {
     }
     else {
       try {
-        $request = new Request($action, 'drupal-decionis', $context->checkout ? 'workflow' : 'api', $this->policy(), $context->facts);
+        // A live action in Enforce is a governed action on the workspace's
+        // plan, so Decionis is told so. The sandbox and replay never are.
+        $enforcing = $mode === 'enforce' && $this->scope === NULL && $context->source === 'live';
+        $request = new Request($action, 'drupal-decionis', $context->checkout ? 'workflow' : 'api', $this->policy(), $context->facts, $enforcing ? 'ENFORCEMENT' : 'SHADOW');
         $answer = $authority->evaluate($request, $context->checkout, $context->checkout ? $this->remaining($context) : NULL);
-        $outcome = $this->act($mode, $answer->verdict, $answer->reasonCodes, $answer->dossierId, $context);
+        if ($enforcing && !$answer->enforced()) {
+          // The plan only lets this workspace observe right now (a Free
+          // workspace past its enforced governed actions): the action runs
+          // and the verdict is recorded, as in Shadow Mode.
+          $outcome = new Outcome('shadow', 'proceeded', $answer->verdict, [...$answer->reasonCodes, self::PLAN_SHADOW_REASON], $answer->dossierId);
+        }
+        else {
+          $outcome = $this->act($mode, $answer->verdict, $answer->reasonCodes, $answer->dossierId, $context);
+        }
       }
       catch (DecionisException $error) {
         $outcome = new Outcome($mode, $closed ? 'failed_closed' : 'ungoverned', NULL, [$error->getMessage()]);

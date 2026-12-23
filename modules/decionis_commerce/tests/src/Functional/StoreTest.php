@@ -129,14 +129,14 @@ final class StoreTest extends CommerceBrowserTestBase {
   }
 
   /**
-   * The decisions logged, as hook and effect.
+   * The decisions logged, with each hook, effective mode and effect.
    *
    * @return list<string>
-   *   One "hook effect" per decision, oldest first.
+   *   One "hook mode effect" per decision, oldest first.
    */
   private function decisions(): array {
-    $rows = \Drupal::database()->select('decionis_decision', 'd')->fields('d', ['hook', 'effect'])->orderBy('id')->execute()->fetchAll();
-    return array_map(static fn (object $row): string => $row->hook . ' ' . $row->effect, $rows);
+    $rows = \Drupal::database()->select('decionis_decision', 'd')->fields('d', ['hook', 'mode', 'effect'])->orderBy('id')->execute()->fetchAll();
+    return array_map(static fn (object $row): string => $row->hook . ' ' . $row->mode . ' ' . $row->effect, $rows);
   }
 
   /**
@@ -148,7 +148,7 @@ final class StoreTest extends CommerceBrowserTestBase {
     $this->assertSession()->pageTextContains('This action needs approval before it can run.');
     $this->assertSession()->pageTextNotContains('Payment refunded.');
     $this->assertEquals(0, (float) $this->refunded($payment), 'no money moved');
-    $this->assertSame(['refund_form held'], $this->decisions());
+    $this->assertSame(['refund_form enforce held'], $this->decisions());
     $this->assertSame('1', (string) \Drupal::database()->select('decionis_hold', 'h')->countQuery()->execute()->fetchField(), 'it waits for an approver');
   }
 
@@ -160,7 +160,7 @@ final class StoreTest extends CommerceBrowserTestBase {
     $this->refund($payment, '40');
     $this->assertSession()->pageTextContains('Payment refunded.');
     $this->assertEquals(40, (float) $this->refunded($payment));
-    $this->assertSame(['refund_form proceeded'], $this->decisions());
+    $this->assertSame(['refund_form enforce proceeded'], $this->decisions());
   }
 
   /**
@@ -172,7 +172,7 @@ final class StoreTest extends CommerceBrowserTestBase {
     $payment = $this->payment($this->order('1500', '100'));
     $this->refund($payment, '1200');
     $this->assertEquals(1200, (float) $this->refunded($payment));
-    $this->assertSame(['refund_form pending'], $this->decisions());
+    $this->assertSame(['refund_form shadow pending'], $this->decisions());
     $id = (int) \Drupal::database()->select('decionis_decision', 'd')->fields('d', ['id'])->execute()->fetchField();
     \Drupal::service(Deferred::class)->process($id);
     $decision = \Drupal::entityTypeManager()->getStorage('decionis_decision')->load($id);
@@ -185,7 +185,7 @@ final class StoreTest extends CommerceBrowserTestBase {
     $this->drupalGet('/admin/commerce/config/decionis');
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->pageTextContains('Decionis Commerce would have required approval for this refund');
-    $this->assertSame(['refund_form proceeded'], $this->decisions());
+    $this->assertSame(['refund_form shadow proceeded'], $this->decisions());
   }
 
   /**
@@ -202,7 +202,7 @@ final class StoreTest extends CommerceBrowserTestBase {
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->pageTextContains('Blocked by your Decionis policy');
     $this->assertSame('draft', $this->state($order));
-    $this->assertSame(['order_place blocked'], $this->decisions());
+    $this->assertSame(['order_place enforce blocked'], $this->decisions());
   }
 
   /**
@@ -216,7 +216,7 @@ final class StoreTest extends CommerceBrowserTestBase {
     $this->drupalGet('/admin/commerce/orders/' . $order->id() . '/state/place');
     $this->submitForm([], 'Confirm');
     $this->assertNotSame('draft', $this->state($order));
-    $this->assertSame(['order_place proceeded'], $this->decisions());
+    $this->assertSame(['order_place enforce proceeded'], $this->decisions());
   }
 
 }

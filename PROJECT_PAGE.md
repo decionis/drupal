@@ -12,8 +12,8 @@ policy decisions in Shadow and enforce one action when your workspace entitlemen
 
 ## Description
 
-**Initial beta availability.** Local Store X-ray and the existing Shadow journey are available.
-Enforcement trials, tuned-limit publication, billing-contact confirmation and workspace ownership
+**Beta availability.** Local Store X-ray, the Shadow journey and enforcement on your workspace's
+plan are available. Tuned-limit publication, billing-contact confirmation and workspace ownership
 claims are not yet available in this beta.
 
 **Start with your store.** Store X-ray scans 30–365 days of local orders, refunds and promotions,
@@ -51,9 +51,9 @@ is never presented as verified.
 
 **Enforce this one.** Each action has a control with its 90-day count, amount involved and expected
 approval frequency. A permission-checked confirmation changes only that action, subject to the
-server's current entitlement. When a trial is available, that confirmation starts the server's
-14-day trial; visiting the page or retrying does not start another trial. Trial and payment-grace
-expiry return actions to Shadow. A held refund or price change uses an exact-action, single-use
+server's current entitlement. Enforcement follows the workspace's plan: each enforced action is a
+governed action, the Free plan includes 50 a month, and past that Decionis answers in Shadow Mode
+and the action runs, with the reason recorded. A held refund or price change uses an exact-action, single-use
 grant; changed, expired or already-run proposals are refused.
 
 **Keep reviewing.** Deferred refusals produce one nudge for the authorized admin after a successful
@@ -116,10 +116,13 @@ signals, excluding customer names, emails, addresses, coupon codes and payment d
 nudges and digests contain no customer data or coupon codes. Secrets are excluded from config
 exports and logs.
 
-This is a public beta without Drupal security-advisory coverage. **Connected historical replay is
-metered against the workspace's governed-action allowance, even in Shadow Mode.** The local
-Store X-ray is free and uses none of that allowance. Review [Build pricing](https://decionis.com/pricing#drupal-replay)
-before connecting or sending a large history. Service availability, the Drupal provider deployment,
+This is a public beta without Drupal security-advisory coverage. **Connected historical replay
+runs in Shadow Mode, so it is not metered as governed actions on any plan.** On the free plan it
+uses the plan's 1,000 Shadow Mode actions a month, shared with live Shadow checks; once those are
+used, further Shadow checks are refused until the 1st (UTC) or until a plan is chosen. The local
+Store X-ray runs on the site and uses no allowance. See
+[How replay counts](https://decionis.com/pricing#drupal-replay) before sending a large history on
+the free plan. Service availability, the Drupal provider deployment,
 policy publication, Accounts entitlements and Core/Accounts mail remain required for connected
 features. Drupal's optional digest uses its own mail setup. See the packaged README for
 installation, defaults, validation scope and current limitations.

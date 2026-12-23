@@ -114,6 +114,9 @@ final class ConnectTest extends KernelTestBase {
     $this->assertSame(404, $challenges->serve()->getStatusCode(), 'the challenge stops being served once verify answered');
     $this->assertFalse($this->container->get(Settings::class)->connected());
     $this->assertSame('connected', $connector->confirm('123456'));
+    $this->assertSame('', $api->queries['/v1/drupal/connect/start']);
+    $this->assertSame('entitlement_format=plan-v1', $api->queries['/v1/drupal/connect/verify']);
+    $this->assertSame('entitlement_format=plan-v1', $api->queries['/v1/drupal/connect/code']);
     $this->assertTrue($this->container->get(Settings::class)->connected());
   }
 
@@ -531,8 +534,17 @@ final class ConnectTest extends KernelTestBase {
     $record['org_id'] = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     $this->container->get('keyvalue')->get('state')->set(Binding::STATE, $record);
     $this->assertSame($old, $state->get(Binding::STATE), 'The request-local State cache still has the old record.');
-    $this->assertNotSame($identity, $settings->connectionIdentity());
+    $current = $settings->connectionIdentity();
+    $this->assertNotSame($identity, $current);
+    $probe = new BindingProbe($state, $this->container->get('request_stack'), $this->container->get('keyvalue'));
+    $observed = new Settings($this->container->get('config.factory'), $state, $probe);
+    $this->assertSame($current, $observed->connectionIdentity());
+    $this->assertSame(1, $probe->reads, 'Each checkout guard reads the current binding once.');
     $this->assertSame($record['org_id'], $settings->get('org_id'));
+    $this->config('decionis.settings')->set('api_key', 'legacy_key_reference')->save();
+    $record['api_key'] = NULL;
+    $this->container->get('keyvalue')->get('state')->set(Binding::STATE, $record);
+    $this->assertNull($settings->connectionIdentity(), 'An invalid stored key reference cannot revive a legacy connection.');
   }
 
   /**

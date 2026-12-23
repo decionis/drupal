@@ -18,6 +18,12 @@ use Drupal\decionis\Connect\Binding;
 final class Settings {
 
   public const ENTITLEMENT = 'decionis.entitlement';
+
+  /**
+   * The plans an entitlement in state 'plan' may name, lowest first.
+   */
+  public const PLANS = ['free', 'build', 'team', 'business', 'enterprise'];
+
   private const SELECTION = 'decionis.enforcement.';
 
   public function __construct(
@@ -112,12 +118,16 @@ final class Settings {
    * @phpstan-impure
    */
   public function connectionIdentity(): ?string {
+    if ($this->binding !== NULL) {
+      // Binding reads the current row once. Configuration supplies defaults
+      // only for fields that predate that row.
+      $config = $this->configFactory->get('decionis.settings');
+      return $this->binding->identity((string) $config->get('org_id'), (string) $config->get('api_key'), (string) $config->get('api_base_url'));
+    }
     if (!$this->connected()) {
       return NULL;
     }
-    return $this->binding !== NULL
-      ? $this->binding->identity($this->get('org_id'), $this->get('api_key'), $this->get('api_base_url'))
-      : hash('sha256', $this->get('org_id') . ':' . $this->get('api_key') . ':' . $this->get('api_base_url'));
+    return hash('sha256', $this->get('org_id') . ':' . $this->get('api_key') . ':' . $this->get('api_base_url'));
   }
 
   /**
@@ -190,8 +200,13 @@ final class Settings {
   public static function validEntitlement(array $entitlement): bool {
     $state = $entitlement['state'] ?? NULL;
     $enforcement = $entitlement['enforcement'] ?? NULL;
-    if (!in_array($state, ['trial_available', 'trial', 'paid', 'grace', 'expired'], TRUE) || !is_bool($enforcement)) {
+    if (!in_array($state, ['plan', 'trial_available', 'trial', 'paid', 'grace', 'expired'], TRUE) || !is_bool($enforcement)) {
       return FALSE;
+    }
+    // The workspace's plan on the one ladder: every plan enforces, and
+    // Decionis answers in Shadow Mode once the plan's allowance is used.
+    if ($state === 'plan' || array_key_exists('plan', $entitlement)) {
+      return $state === 'plan' && $enforcement && in_array($entitlement['plan'] ?? NULL, self::PLANS, TRUE) && !array_key_exists('ends_at', $entitlement);
     }
     if (in_array($state, ['trial_available', 'expired'], TRUE) && $enforcement) {
       return FALSE;

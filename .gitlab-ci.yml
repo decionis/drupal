@@ -52,6 +52,10 @@ variables:
 .composer-base:
   before_script:
     - !reference [.decionis-sodium]
+    - |
+      if [ "$DRUPAL_CORE" = "^10.3" ]; then
+        bash "$CI_PROJECT_DIR/tests/ci/Drupal10Composer.sh"
+      fi
     - composer require --dev --no-update --no-interaction "drupal/commerce:$DECIONIS_TEST_COMMERCE" "drush/drush:^12 || ^13"
     - |
       if [ "$DECIONIS_TEST_COMMERCE" = "^3.3.13" ]; then

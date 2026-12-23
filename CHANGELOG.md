@@ -1,5 +1,20 @@
 # Decionis Commerce for Drupal changelog
 
+## 0.1.2-beta3
+
+- A live action in Enforce is sent to Decionis as `ENFORCEMENT`, not `SHADOW`. It counts as a
+  governed action on the workspace's plan, the same as in every other Decionis module. The
+  sandbox, replay and Shadow Mode actions still ask in `SHADOW` and are never metered.
+- When Decionis answers an enforced action in Shadow Mode (for example, a Free workspace past
+  its 50 enforced governed actions this month), the action runs and the verdict is recorded with
+  `PLAN_SHADOW_MODE`.
+- Accepts the `plan` entitlement (`{state: plan, enforcement: true, plan: free|build|team|business|enterprise}`)
+  that Core reports when enforcement follows the workspace's plan. There is no trial to start,
+  and the Decisions page names the plan.
+- Sites on beta2 keep receiving safe-mode updates and stay connected in Shadow when the workspace
+  uses plan entitlements. Upgrading lets an administrator select individual actions for enforcement.
+- Requires `decionis/php-client` 0.1.2, which lets a request state its mode.
+
 ## 0.1.2-beta2
 
 Prepared on 2026-11-20. Drupal 12 readiness, from the Project Update Bot report in

@@ -79,12 +79,11 @@ final class Actions {
   public function refund(PaymentInterface $payment, Price $amount, string $hook, string $prefix = 'drupal', ?array $actor = NULL): array {
     $actor ??= $this->actor();
     $order = $payment->getOrder();
-    $customer = $order === NULL ? NULL : $this->customer($order);
     $number = self::number($amount);
     $balance = $payment->getBalance();
     $key = sprintf('%s:refund:%s:%s:%s:%s', $this->scope ?? $prefix, $payment->id() ?? 'new', self::number($payment->getRefundedAmount() ?? new Price('0', $amount->getCurrencyCode())), $number, self::tag($actor));
     $action = Action::refund($actor, self::PLATFORM, $key, (string) ($order?->id() ?? $payment->getOrderId()), $number, $amount->getCurrencyCode(), NULL, $balance === NULL ? NULL : max(0.0, self::number($balance)), $this->priorRefunds($payment));
-    $facts = $order === NULL || $customer === NULL ? [] : ['customer_hash' => $customer, 'refunds_per_customer_90d' => $this->refundsFor($order, $payment)];
+    $facts = $order === NULL ? [] : ['customer_hash' => $this->customer($order), 'refunds_per_customer_90d' => $this->refundsFor($order, $payment)];
     return [$action, new Context('refund_request', $hook, FALSE, 'commerce_payment', (string) $payment->id(), $number, $amount->getCurrencyCode(), $facts)];
   }
 

@@ -21,9 +21,9 @@ estimates are identified separately.
 
 ## Availability and requirements
 
-Local Store X-ray and the existing Shadow journey are available. Enforcement trials, tuned-limit
-publication, billing-contact confirmation and workspace ownership claims are not yet available in
-this beta.
+Local Store X-ray, the Shadow journey and enforcement on your workspace's plan are available.
+Tuned-limit publication, billing-contact confirmation and workspace ownership claims are not yet
+available in this beta.
 
 This module is a public beta. The official [Decionis Commerce project](https://www.drupal.org/project/decionis)
 hosts the public release series, with a [module-only GitHub mirror](https://github.com/decionis/drupal).
@@ -165,10 +165,12 @@ opening **Decisions** at `/admin/commerce/decionis/decisions`. Cron continues th
 90-day history. Remote concurrency defaults to four requests and is configurable from one to
 eight. Repeating the same source/entity/policy replay updates its row instead of doubling counts.
 If the API is unavailable, the page shows the actual failed/ungoverned status; it cannot promise a
-signed catch. **Connected historical replay is metered against the workspace's governed-action
-allowance, even in Shadow Mode.** Review the allowance before connecting or replaying a large
-history. Local Store X-ray is free and uses none of that allowance. See
-[Build pricing](https://decionis.com/pricing#drupal-replay).
+signed catch. **Connected historical replay runs in Shadow Mode, so it is not metered as
+governed actions on any plan.** On the free plan it uses the plan's 1,000 Shadow Mode actions a
+month, shared with live Shadow checks; once those are used, further Shadow checks are refused until
+the 1st (UTC) or until a plan is chosen. Check that allowance before replaying a large history on
+the free plan. Local Store X-ray runs on the site and uses no allowance. See
+[How replay counts](https://decionis.com/pricing#drupal-replay).
 
 Connection identity and key references live in State; Key stores the credentials. Importing a
 pre-connect configuration snapshot does not disconnect the site. Credentials are bound to the
@@ -185,11 +187,14 @@ version when present, and evidence completeness. **Download Dossier** preserves 
 
 Each action links to **Enforce this one**, showing the last 90 days' count, amount involved and
 expected approval frequency. Only that action changes, through a permission-checked confirmation
-form. A server-issued **trial available** state lets that confirmation request the 14-day trial;
-page views and repeated submissions cannot restart it. Only the selected action is enabled. The
-control stays disabled with the server's reason while entitlement is absent or expired. Trial and
-payment-grace deadlines return actions to Shadow locally when they pass; an active paid entitlement
-keeps enforcement available. [Pricing](https://decionis.com/pricing) describes the Build plan.
+form. Enforcement follows the workspace's plan, the same plan ladder every Decionis module uses:
+every plan can enforce, and each enforced action counts as a governed action. The Free plan
+enforces 50 governed actions a month; after that Decionis answers in Shadow Mode, so the action
+runs and the Decisions page records why (`PLAN_SHADOW_MODE`). Only the selected action is enabled.
+The control stays disabled with the server's reason while entitlement is absent or expired. Sites
+still on the earlier trial lifecycle keep it: a server-issued **trial available** state lets the
+confirmation request the 14-day trial, and trial and payment-grace deadlines return actions to
+Shadow locally when they pass. [Pricing](https://decionis.com/pricing) describes the plans.
 Settings also allow returning an action to Shadow without deleting history.
 
 For a Fincra store, start with orders, prices or promotions. Commerce Fincra has no ordinary

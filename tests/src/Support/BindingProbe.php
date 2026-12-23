@@ -7,7 +7,7 @@ namespace Drupal\Tests\decionis\Support;
 use Drupal\decionis\Connect\Binding;
 
 /**
- * Supplies the HTTP URL while kernel tests run through CLI.
+ * Supplies a site URL and counts reads of the real connection record.
  */
 final class BindingProbe extends Binding {
 
@@ -15,6 +15,19 @@ final class BindingProbe extends Binding {
    * The site URL reported to connection-binding checks.
    */
   public ?string $url = 'https://shop.example';
+
+  /**
+   * Number of binding record reads.
+   */
+  public int $reads = 0;
+
+  /**
+   * {@inheritdoc}
+   */
+  public function record(): array {
+    $this->reads++;
+    return parent::record();
+  }
 
   /**
    * {@inheritdoc}

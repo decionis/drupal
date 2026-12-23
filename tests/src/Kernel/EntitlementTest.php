@@ -92,6 +92,40 @@ final class EntitlementTest extends KernelTestBase {
   }
 
   /**
+   * Tests that every plan on the ladder enforces once an action is chosen.
+   */
+  public function testEveryPlanEnforcesOnceChosen(): void {
+    $this->assertSame('shadow', $this->modeAfter(['enforcement' => TRUE, 'state' => 'plan', 'plan' => 'free']), 'a newly connected site still needs an action selection');
+    $settings = $this->container->get(Settings::class);
+    $this->assertSame('entitlement_format=plan-v1', $this->api->queries['/v1/drupal/status']);
+    $this->assertFalse($settings->trialAvailable(), 'the plan ladder has no trial to start');
+    $this->assertTrue($settings->selectEnforcement('refund_request', TRUE, $settings->connectionIdentity()));
+    foreach (Settings::PLANS as $plan) {
+      $this->assertSame('enforce', $this->modeAfter(['enforcement' => TRUE, 'state' => 'plan', 'plan' => $plan]), $plan);
+    }
+    $notice = (string) DashboardController::create($this->container)->view()['plan']['#markup'];
+    $this->assertStringContainsString('Enterprise plan: enforcement active.', $notice);
+    $this->modeAfter(['enforcement' => TRUE, 'state' => 'plan', 'plan' => 'free']);
+    $notice = (string) DashboardController::create($this->container)->view()['plan']['#markup'];
+    $this->assertStringContainsString('Free plan: enforcement active for 50 governed actions a month.', $notice);
+  }
+
+  /**
+   * Tests that a malformed plan entitlement grants nothing.
+   */
+  public function testMalformedPlanEntitlementGrantsNothing(): void {
+    foreach ([
+      ['enforcement' => FALSE, 'state' => 'plan', 'plan' => 'free'],
+      ['enforcement' => TRUE, 'state' => 'plan'],
+      ['enforcement' => TRUE, 'state' => 'plan', 'plan' => 'premium'],
+      ['enforcement' => TRUE, 'state' => 'plan', 'plan' => 'team', 'ends_at' => gmdate('c', time() + 60)],
+      ['enforcement' => TRUE, 'state' => 'paid', 'plan' => 'build'],
+    ] as $entitlement) {
+      $this->assertFalse(Settings::validEntitlement($entitlement), json_encode($entitlement) ?: '');
+    }
+  }
+
+  /**
    * Tests that an ended period drops to shadow before the next refresh.
    */
   public function testAnEndedPeriodDropsToShadowBeforeTheNextRefresh(): void {
@@ -220,6 +254,21 @@ final class EntitlementTest extends KernelTestBase {
     $form->submitForm($build, $state);
     $settings = $this->container->get(Settings::class);
     $this->assertSame('paid', $settings->entitlement()['state']);
+    $this->assertSame('entitlement_format=plan-v1', $this->api->queries['/v1/drupal/entitlement/trial']);
+    $this->assertSame('enforce', $settings->mode('price_change'));
+    $this->assertSame('shadow', $settings->mode('refund_request'));
+  }
+
+  /**
+   * A workspace that moved to a plan can enforce only the confirmed action.
+   */
+  public function testTrialStartCanReturnCurrentPlan(): void {
+    $this->modeAfter(['enforcement' => FALSE, 'state' => 'trial_available']);
+    $this->api->entitlement = ['state' => 'plan', 'plan' => 'team', 'enforcement' => TRUE];
+    [$form, $state, $build] = $this->confirmation('price_change');
+    $form->submitForm($build, $state);
+    $settings = $this->container->get(Settings::class);
+    $this->assertSame('team', $settings->entitlement()['plan']);
     $this->assertSame('enforce', $settings->mode('price_change'));
     $this->assertSame('shadow', $settings->mode('refund_request'));
   }

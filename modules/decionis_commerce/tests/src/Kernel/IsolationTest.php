@@ -47,6 +47,10 @@ final class IsolationTest extends DecionisCommerceTestBase {
    * Tests that a schema change during a run leaves no synthetic records.
    */
   public function testSchemaChangeDuringRunLeavesNoRecords(): void {
+    // A working store already has routing metadata. Refresh it and save the
+    // fixture store once so the entity_test update hook has its baseline too.
+    $this->container->get('router.builder')->rebuild();
+    $this->store->save();
     $this->container->get(Isolation::class)->prepare();
     $this->container->get('state')->set('decionis_schema_test.armed', TRUE);
     $before = $this->snapshot();

@@ -40,6 +40,7 @@ final class Reasons {
     'POLICY' => 'The policy requires this action to stop.',
     'SAFE_MODE_HALT' => 'Decionis Commerce safe mode is halting governed actions, so this one was not run.',
     'SAFE_MODE_SHADOW' => 'Decionis Commerce safe mode is in Shadow, so this verdict was recorded and not enforced.',
+    'PLAN_SHADOW_MODE' => 'Your plan has used its enforced governed actions for this month, so this verdict was recorded and not enforced. Upgrade to keep enforcing.',
   ];
 
   /**

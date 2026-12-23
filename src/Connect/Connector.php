@@ -35,6 +35,7 @@ final class Connector {
 
   public const STATE = 'decionis.connect';
   private const PROTOCOL = 'decionis-drupal-connect/1';
+  private const PLAN_FORMAT = '?entitlement_format=plan-v1';
 
   public function __construct(
     private readonly Settings $settings,
@@ -82,7 +83,7 @@ final class Connector {
       'proof' => $proof + ['signature' => $this->siteKey->sign($proof)],
     ]);
     try {
-      $status = $this->finish($this->post('/v1/drupal/connect/verify', $this->signed(['purpose' => 'verify', 'connect_id' => $connectId])));
+      $status = $this->finish($this->post('/v1/drupal/connect/verify' . self::PLAN_FORMAT, $this->signed(['purpose' => 'verify', 'connect_id' => $connectId])));
     }
     catch (\Throwable $error) {
       // No code is on its way, so the next try starts over.
@@ -113,7 +114,7 @@ final class Connector {
     if (!is_array($pending) || (int) ($pending['expires'] ?? 0) < time() || preg_match('/^\d{6}$/', $code) !== 1) {
       throw new \InvalidArgumentException('DECIONIS_CONNECT_CODE_INVALID');
     }
-    return $this->finish($this->post('/v1/drupal/connect/code', $this->signed(['purpose' => 'code', 'connect_id' => (string) $pending['connect_id'], 'code' => $code])));
+    return $this->finish($this->post('/v1/drupal/connect/code' . self::PLAN_FORMAT, $this->signed(['purpose' => 'code', 'connect_id' => (string) $pending['connect_id'], 'code' => $code])));
   }
 
   /**
@@ -167,7 +168,7 @@ final class Connector {
       return;
     }
     try {
-      $status = $this->post('/v1/drupal/status', ['org_id' => $org], $key);
+      $status = $this->post('/v1/drupal/status' . self::PLAN_FORMAT, ['org_id' => $org], $key);
     }
     catch (\Throwable $error) {
       if ($identity === $this->settings->connectionIdentity()) {
@@ -205,7 +206,7 @@ final class Connector {
     if ($identity !== $this->settings->connectionIdentity()) {
       return FALSE;
     }
-    $result = $this->post('/v1/drupal/entitlement/trial', ['org_id' => $org], $key, 'drupal-trial-' . hash('sha256', $org));
+    $result = $this->post('/v1/drupal/entitlement/trial' . self::PLAN_FORMAT, ['org_id' => $org], $key, 'drupal-trial-' . hash('sha256', $org));
     if ($identity !== $this->settings->connectionIdentity()) {
       return FALSE;
     }

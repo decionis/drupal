@@ -8,7 +8,7 @@
     "php": ">=8.1",
     "ext-curl": "*",
     "ext-sodium": "*",
-    "decionis/php-client": "^0.1.1",
+    "decionis/php-client": "^0.1.2",
     "drupal/core": "^10.3 || ^11 || ^12",
     "drupal/key": "^1.20"
   },

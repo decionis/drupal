@@ -101,9 +101,9 @@ class Binding {
   public function identity(string $org, string $keyId, string $authority = ''): ?string {
     $record = $this->record();
     // A single fresh row supplies all binding fields, even across reconnects.
-    $org = (string) ($record['org_id'] ?? $org);
-    $keyId = (string) ($record['api_key'] ?? $keyId);
-    if ($org === '' || $keyId === '' || $this->copied($record)) {
+    $org = array_key_exists('org_id', $record) ? $record['org_id'] : $org;
+    $keyId = array_key_exists('api_key', $record) ? $record['api_key'] : $keyId;
+    if (!is_string($org) || $org === '' || !is_string($keyId) || $keyId === '' || $this->copied($record)) {
       return NULL;
     }
     // URL mismatches are rejected above. Filling in a legacy CLI baseline's
