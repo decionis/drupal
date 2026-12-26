@@ -4,20 +4,39 @@ declare(strict_types=1);
 
 namespace Drupal\decionis\Controller;
 
-use Drupal\Core\Controller\ControllerBase;
+use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Drupal\Core\StringTranslation\TranslationInterface;
 use Drupal\Core\Url;
 use Drupal\decionis\Report\Protection;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * A weighted setup checklist with a concrete next step for every missing check.
  */
-final class ChecklistController extends ControllerBase {
+final class ChecklistController implements ContainerInjectionInterface {
+
+  use StringTranslationTrait;
+
+  public function __construct(
+    private readonly Protection $protection,
+    TranslationInterface $translation,
+  ) {
+    $this->setStringTranslation($translation);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public static function create(ContainerInterface $container): self {
+    return new self($container->get(Protection::class), $container->get('string_translation'));
+  }
 
   /**
    * Renders the score and the seven checks.
    */
   public function view(): array {
-    $report = \Drupal::service(Protection::class)->read();
+    $report = $this->protection->read();
     $rows = [];
     foreach ($report['checks'] as $check) {
       $fix = ['#type' => 'link', '#title' => $this->t('Review this check'), '#url' => Url::fromRoute($check['route'], [], isset($check['fragment']) ? ['fragment' => $check['fragment']] : [])];

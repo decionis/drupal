@@ -72,7 +72,7 @@ final class DecionisCommands extends DrushCommands {
   #[CLI\Option(name: 'port', description: 'The loopback port AgentSafe listens on.')]
   #[CLI\Option(name: 'mode', description: 'shadow (default: watch first) or enforcement (refunds and payouts need a grant).')]
   #[CLI\Option(name: 'agentsafe-version', description: 'The AgentSafe runtime version to install.')]
-  #[CLI\Option(name: 'agentsafe-release', description: 'The agent-safe-pipeline release that carries that version, when the module does not know it (v0.5.0 carries 0.7.0).')]
+  #[CLI\Option(name: 'agentsafe-release', description: 'The AgentSafe release that carries that version, when the module does not know it (v0.5.0 carries 0.7.0).')]
   #[CLI\Option(name: 'installed', description: 'AgentSafe was installed by hand as the dedicated user: verify it and move the key.')]
   #[CLI\Option(name: 'gateway', description: 'The Commerce Fincra gateway whose key moves, when the site has several.')]
   #[CLI\Option(name: 'approver', description: 'Who approves an escalated refund or payout in Presence (their Decionis approver id). Without it, AgentSafe refuses what it would escalate.')]

@@ -23,8 +23,8 @@ final class Setup {
 
   public const STATE = 'decionis.protection';
   public const PLUGIN = 'fincra_standard';
-  public const RELEASES = 'https://github.com/decionis/agent-safe-pipeline/releases/download';
-  public const INSTALLER = 'https://raw.githubusercontent.com/decionis/agent-safe-pipeline/%s/packaging/install.sh';
+  public const RELEASES = 'https://github.com/decionis/agentsafe/releases/download';
+  public const INSTALLER = 'https://raw.githubusercontent.com/decionis/agentsafe/%s/packaging/install.sh';
 
   /**
    * The repository release that carries each AgentSafe runtime version.
@@ -348,7 +348,7 @@ final class Setup {
   private static function release(string $version, ?string $release): string {
     $release ??= self::CARRIERS[$version] ?? NULL;
     if ($release === NULL || preg_match('/^v\d+\.\d+\.\d+$/', $release) !== 1) {
-      throw new \RuntimeException(sprintf('Name the agent-safe-pipeline release that carries AgentSafe %s with --agentsafe-release (for example v0.5.0 for 0.7.0).', $version));
+      throw new \RuntimeException(sprintf('Name the AgentSafe release that carries AgentSafe %s with --agentsafe-release (for example v0.5.0 for 0.7.0).', $version));
     }
     return $release;
   }
@@ -377,8 +377,10 @@ final class Setup {
    */
   private function user(Tier $tier, array $options, string $release): array {
     // The installer comes from the release tag, never a moving branch, and
-    // is told which release carries the version.
-    $install = ['sh', '-c', 'curl -fsSL ' . escapeshellarg(sprintf(self::INSTALLER, $release)) . ' | AGENTSAFE_VERSION=' . escapeshellarg($options['version']) . ' AGENTSAFE_RELEASE_TAG=' . escapeshellarg($release) . ' AGENTSAFE_INSTALL_PREFIX=' . escapeshellarg($options['home'] . '/.local') . ' sh'];
+    // is told which release carries the version and where releases live: an
+    // installer from before the repository's rename reads the read-only
+    // decionis/agent-safe-pipeline archive, which holds none of these releases.
+    $install = ['sh', '-c', 'curl -fsSL ' . escapeshellarg(sprintf(self::INSTALLER, $release)) . ' | AGENTSAFE_VERSION=' . escapeshellarg($options['version']) . ' AGENTSAFE_RELEASE_TAG=' . escapeshellarg($release) . ' AGENTSAFE_RELEASE_BASE=' . escapeshellarg(self::RELEASES) . ' AGENTSAFE_INSTALL_PREFIX=' . escapeshellarg($options['home'] . '/.local') . ' sh'];
     $user = $tier === Tier::Separate ? $options['user'] : (string) $this->probe->name($this->probe->uid());
     return [
       new Step('Host requirement: sudo loginctl enable-linger ' . escapeshellarg($user) . '; gateway-setup verifies Linger=yes before moving a key'),

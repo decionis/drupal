@@ -314,7 +314,8 @@ final class EntitlementTest extends KernelTestBase {
     }
     [$form, $state, $build] = $this->confirmation('price_change');
     $form->submitForm($build, $state);
-    $settingsForm->submitForm($settingsBuild, $settingsState);
+    $this->container->get('form_builder')->submitForm(SettingsForm::class, $settingsState);
+    $this->assertSame([], $settingsState->getErrors());
     $settings = $this->container->get(Settings::class);
     $this->assertSame('enforce', $settings->mode('price_change'));
     $this->assertSame('shadow', $settings->mode('refund_request'));
@@ -329,9 +330,36 @@ final class EntitlementTest extends KernelTestBase {
     $settingsState->setValue('mode_token', $settingsBuild['mode_token']['#default_value']);
     $settingsState->setValue('mode', 'shadow');
     $settingsState->setValue(['actions_mode', 'refund_request', 'mode'], 'enforce');
-    $settingsForm->submitForm($settingsBuild, $settingsState);
+    $settingsState->setValue(['actions_mode', 'price_change', 'mode'], 'shadow');
+    $this->container->get('form_builder')->submitForm(SettingsForm::class, $settingsState);
+    $this->assertSame([], $settingsState->getErrors());
     $this->assertSame('enforce', $settings->mode('refund_request'));
     $this->assertSame('shadow', $settings->mode('price_change'));
+  }
+
+  /**
+   * A settings token from a previous active connection cannot change modes.
+   */
+  public function testSettingsModesAreBoundToTheOriginalConnection(): void {
+    $this->modeAfter(['enforcement' => TRUE, 'state' => 'paid']);
+    $form = $this->container->get('form_builder')->getForm(SettingsForm::class);
+    $record = $this->container->get('state')->get(Binding::STATE);
+    $record['generation'] = 'synthetic-new-settings-generation';
+    $this->container->get('keyvalue')->get('state')->set(Binding::STATE, $record);
+    $this->connector->refresh();
+    $config = $this->config('decionis.settings');
+    $before = $config->get('actions');
+    $state = (new FormState())->setValues([
+      'mode_token' => $form['mode_token']['#value'],
+      'mode' => 'shadow',
+      'actions_mode' => ['refund_request' => ['mode' => 'enforce']],
+      'budget_ms' => '200',
+    ]);
+    $this->container->get('form_builder')->submitForm(SettingsForm::class, $state);
+    $this->assertSame([], $state->getErrors());
+    $this->assertSame($before, $config->get('actions'));
+    $this->assertSame('enforce', $config->get('mode'));
+    $this->assertSame(200, $config->get('budget_ms'));
   }
 
   /**

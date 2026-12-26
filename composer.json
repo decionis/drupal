@@ -13,7 +13,8 @@
     "drupal/key": "^1.20"
   },
   "suggest": {
-    "drupal/commerce": "decionis_commerce gates refunds, prices, promotions, orders and stock (^2.41 || ^3.3.13)."
+    "drupal/commerce": "decionis_commerce gates refunds, prices, promotions, orders and stock (^2.41 || ^3.3.13).",
+    "drush/drush": "Run the optional decionis_commerce commands on Drupal 10 and 11 (^12 || ^13)."
   },
   "conflict": {
     "drupal/commerce": "<2.41 || >=3.0 <3.3.13"

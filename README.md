@@ -1,12 +1,3 @@
-<!--
-  Public links checked on 2026-11-04: drupal.org/project/key,
-  drupal.org/project/commerce_fincra, decionis.com/contact, decionis.com/pricing,
-  github.com/decionis/agent-safe-pipeline, npmjs.com/package/@decionis/verify
-  (registry API), packagist.org/packages/decionis/php-client.
-  drupal.org/project/decionis and github.com/decionis/drupal now resolve to the
-  official full project and the public module-only distribution mirror.
--->
-
 # Decionis Commerce for Drupal
 
 See what your own store's recent orders, refunds and promotions reveal before connecting an
@@ -19,7 +10,9 @@ save. You can then choose **Enforce this one** for an action when the server con
 entitlement. Remote decisions can carry signed Decision Dossiers; pending checks and local
 estimates are identified separately.
 
-## Availability and requirements
+[Drupal project](https://www.drupal.org/project/decionis) · [Issue queue](https://www.drupal.org/project/issues/decionis)
+
+## Availability
 
 Local Store X-ray, the Shadow journey and enforcement on your workspace's plan are available.
 Tuned-limit publication, billing-contact confirmation and workspace ownership claims are not yet
@@ -34,12 +27,15 @@ Beta releases are not covered by Drupal's security advisory policy. The earlier 
 artifact remains a separate historical release. [Contact Decionis](https://decionis.com/contact)
 for connected-service access and support.
 
-- Drupal 10.3 or later, Drupal 11 or Drupal 12; PHP 8.1 or later, with PHP 8.3 for Drupal 11 and
-  PHP 8.5 for Drupal 12. On Drupal 12, `decionis_commerce` needs a Drupal Commerce release that
-  supports Drupal 12.
-- Drupal Commerce 3.3.13 or later, or Commerce 2.41 or later on Drupal 10. Earlier Commerce
-  releases carry the 2026-10-28 security advisories and are excluded by the package.
-- PHP's `curl` and `sodium` extensions, and the [Key](https://www.drupal.org/project/key) module.
+## Requirements
+
+- Drupal 10.3 or later within Drupal 10, Drupal 11, or Drupal 12. Use a PHP version supported
+  by your Drupal release. The minimum is PHP 8.1 for Drupal 10, 8.3 for Drupal 11 and 8.5 for Drupal 12.
+- The PHP `curl` and `sodium` extensions and the [Key module](https://www.drupal.org/project/key)
+  (^1.20). Composer also installs the `decionis/php-client` dependency.
+- For the optional `decionis_commerce` submodule, use Drupal Commerce 2.41 or later within
+  2.x on Drupal 10, or Commerce 3.3.13 or later within 3.x on a compatible Drupal release.
+  Earlier Commerce versions are excluded following the October 28, 2026 security advisories.
 - Scheduled Drush cron or Drupal’s protected cron URL for deferred Shadow checks, the remaining replay, optional digests and gateway health. Automatic cron on a page request does no Decionis Commerce network work unless FPM has confirmed that the response ended.
 
 X-ray, limit tuning, cost coverage and the local sandbox work without the API. Connect and remote
@@ -48,12 +44,9 @@ entitlement; the module does not grant a trial itself. The email-code fallback a
 billing/approver notifications also depend on Core/Accounts mail. Drupal's optional site-local
 digest has its own mail configuration.
 
-## First run
+## Installation
 
-### 1. Install and add costs
-
-In a Drupal project with a supported Commerce version, install the module with Composer, which
-resolves the PHP client and module dependencies:
+Run this command from your Drupal project root:
 
 ```bash
 composer require 'drupal/decionis:^0.1@beta'
@@ -64,8 +57,13 @@ yours does not, first run `composer config repositories.drupal composer https://
 The [downloads page](https://commerce.decionis.com/downloads) has the ZIP alternative, its checksum
 and provenance.
 
-Then enable the module and apply the recipe. A global `drush` works the same as `vendor/bin/drush`
-where it is installed.
+For the base module, enable **Decionis Commerce** on the Extend page (`/admin/modules`), or run
+`vendor/bin/drush en decionis -y`.
+
+On Drupal 10 and 11, the Decionis store commands support Drush 12 and 13. For a new Commerce 3
+site, run `composer require 'drupal/commerce:^3.3.13' 'drush/drush:^12 || ^13'`. Existing Commerce 2
+stores on Drupal 10 can keep Commerce 2.41 or later within 2.x. Then enable the store integration
+and apply its recipe:
 
 ```bash
 vendor/bin/drush en decionis_commerce -y
@@ -75,16 +73,23 @@ cd ..
 vendor/bin/drush cr
 ```
 
-If Commerce and Drush are not installed yet, first run
-`composer require 'drupal/commerce:^3.3.13' drush/drush`. Existing Commerce 2 stores on Drupal 10
-can keep Commerce 2.41 or later. `web` is the Drupal root in these examples; some projects use
-`docroot`. After upgrading an existing installation, run `vendor/bin/drush updb -y` and
-`vendor/bin/drush cr` from the project root.
+A global `drush` works the same as `vendor/bin/drush` where it is installed.
+Substitute your Drupal document root for `web` if it differs. After upgrading an existing
+installation, run `vendor/bin/drush updb -y` and `vendor/bin/drush cr` from the project root.
 
 When upgrading from the private ZIP instructions, remove the old Composer artifact repository
 entry with `composer config --unset repositories.decionis` before requiring the public beta.
 Keep the old ZIP and the previous Composer lock file available for recovery; the package name
 has not changed.
+
+## Configuration
+
+Give site administrators the `administer decionis` permission. Open **Configuration → Web services
+→ Decionis Commerce** (`/admin/commerce/config/decionis`) to configure the module. On a Commerce
+store, start with the local Store X-ray. To enable connected Shadow checks, open
+`/admin/commerce/config/decionis/connect`.
+
+### 1. Add variation costs
 
 Installation, the repeatable recipe and the update hook add an editable **Cost** field to every
 product variation type, including types added later. Existing values and custom form widgets are
@@ -152,7 +157,7 @@ requirement must be resolved before assuming the local values govern remote deci
 ### 4. Connect, then see the first replay results
 
 Open `/admin/commerce/config/decionis/connect`. The form asks for business name, billing email,
-site URL and acceptance of the terms. You do not paste an API key.
+site URL and acceptance of the terms. You do not paste a key.
 
 The service fetches a signed one-time challenge from `/.well-known/decionis-challenge` or
 `/decionis/challenge`. Allow these routes while connecting, including during maintenance mode.
@@ -267,7 +272,7 @@ Remote evaluations send bounded commerce facts: amounts, currencies, SKUs, costs
 promotion ids, coupon counts and keyed hashes for abuse signals. They exclude customer names,
 emails, addresses, coupon codes and payment details. Local recipient user ids support nudges and
 mail; they are not added to policy requests. Reports and digests omit customer data and coupon
-codes. API keys and site credentials are excluded from configuration exports and logs.
+codes. Keys and site credentials are excluded from configuration exports and logs.
 
 ## Optional admin tools and AgentSafe
 
@@ -281,7 +286,7 @@ changes commit transactions. Other modules' hooks can still perform external wor
 cannot undo; use a staging copy if the site's hooks do so. A schema change during a run triggers
 cleanup and exit code 2. Exit 0 means the tested boundary holds; exit 1 means exposure.
 
-[AgentSafe](https://github.com/decionis/agent-safe-pipeline) can hold a supported Fincra gateway's
+[AgentSafe](https://github.com/decionis/agentsafe) can hold a supported Fincra gateway's
 payment key under a separate service identity. The admin **AgentSafe dry-run preview** at
 `/admin/commerce/decionis/gateway-preview` shows the plan and file contents with secrets redacted.
 Installation and key movement remain Drush/host operations:
@@ -368,3 +373,13 @@ key binding. Preserve host recovery files until the replacement gateway has been
 
 Support: [decionis.com/contact](https://decionis.com/contact). Licence: GPL-2.0-or-later; the
 `decionis/php-client` dependency is Apache-2.0.
+
+<!--
+  Public links checked on 2026-11-04: drupal.org/project/key,
+  drupal.org/project/commerce_fincra, decionis.com/contact, decionis.com/pricing,
+  github.com/decionis/agentsafe, npmjs.com/package/@decionis/verify
+  (registry API), packagist.org/packages/decionis/php-client.
+  drupal.org/project/decionis and github.com/decionis/drupal now resolve to the
+  official full project and the public module-only distribution mirror.
+  Project issue queue verified on 2026-12-26: www.drupal.org/project/issues/decionis.
+-->

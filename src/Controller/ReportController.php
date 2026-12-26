@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Drupal\decionis\Controller;
 
-use Drupal\Core\Controller\ControllerBase;
+use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
+use Drupal\Core\Extension\ModuleHandlerInterface;
+use Drupal\Core\State\StateInterface;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Drupal\Core\StringTranslation\TranslationInterface;
 use Drupal\Core\Url;
 use Drupal\decionis\Report\Activity;
 use Drupal\decionis\Report\Protection;
@@ -12,12 +16,40 @@ use Drupal\decionis\Report\Reasons;
 use Drupal\decionis_commerce\Form\XrayForm;
 use Drupal\decionis_commerce\Report\Coverage;
 use Drupal\decionis_commerce\Report\Xray;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Printable owner reports and a matching data-only CSV, without customer data.
  */
-final class ReportController extends ControllerBase {
+final class ReportController implements ContainerInjectionInterface {
+
+  use StringTranslationTrait;
+
+  public function __construct(
+    private readonly Activity $activity,
+    private readonly Protection $protection,
+    private readonly ModuleHandlerInterface $moduleHandler,
+    private readonly StateInterface $state,
+    private readonly ?Coverage $coverage,
+    TranslationInterface $translation,
+  ) {
+    $this->setStringTranslation($translation);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public static function create(ContainerInterface $container): self {
+    return new self(
+      $container->get(Activity::class),
+      $container->get(Protection::class),
+      $container->get('module_handler'),
+      $container->get('state'),
+      $container->get(Coverage::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+      $container->get('string_translation'),
+    );
+  }
 
   /**
    * Renders one local estimate or the last 90 days of Shadow decisions.
@@ -37,7 +69,7 @@ final class ReportController extends ControllerBase {
       if ($data['report'] === []) {
         $build['empty'] = ['#markup' => '<p>' . $this->t('Run Store X-ray first to produce an estimate.') . '</p>'];
       }
-      elseif ($this->moduleHandler()->moduleExists('decionis_commerce')) {
+      elseif ($this->moduleHandler->moduleExists('decionis_commerce')) {
         $report = $data['report'];
         foreach ($report['top'] ?? [] as $action => $currencies) {
           foreach ($currencies as $currency => $items) {
@@ -48,7 +80,7 @@ final class ReportController extends ControllerBase {
         }
         $build['estimate'] = XrayForm::report($report);
       }
-      if ($this->moduleHandler()->moduleExists('decionis_commerce')) {
+      if ($this->moduleHandler->moduleExists('decionis_commerce')) {
         $build['xray'] = ['#type' => 'link', '#title' => $this->t('Run Store X-ray'), '#url' => Url::fromRoute('decionis_commerce.xray')];
       }
     }
@@ -156,13 +188,13 @@ final class ReportController extends ControllerBase {
    */
   private function data(string $kind): array {
     $xray = $kind === 'xray';
-    $report = $xray ? ($this->moduleHandler()->moduleExists('decionis_commerce') ? \Drupal::state()->get(Xray::STATE, []) : []) : \Drupal::service(Activity::class)->window(time() - 90 * 86400, 'shadow');
+    $report = $xray ? ($this->moduleHandler->moduleExists('decionis_commerce') ? $this->state->get(Xray::STATE, []) : []) : $this->activity->window(time() - 90 * 86400, 'shadow');
     $report = is_array($report) ? $report : [];
-    $coverage = \Drupal::hasService(Coverage::class) ? \Drupal::service(Coverage::class)->totals($xray ? (int) ($report['days'] ?? 90) : 90) : NULL;
+    $coverage = $this->coverage?->totals($xray ? (int) ($report['days'] ?? 90) : 90);
     return [
       'label' => $xray ? 'Store X-ray: unsigned estimate on your site, using suggested limits; nothing left this site.' : '90-day Shadow report: unsigned summary of individual recorded decisions.',
       'report' => $report,
-      'protection' => \Drupal::service(Protection::class)->read($coverage),
+      'protection' => $this->protection->read($coverage),
     ];
   }
 

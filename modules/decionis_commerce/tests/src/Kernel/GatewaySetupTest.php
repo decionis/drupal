@@ -195,7 +195,8 @@ final class GatewaySetupTest extends DecionisCommerceTestBase {
   public function testTheUserInstallerIsPinnedToTheReleaseTag(): void {
     $plan = $this->service(new ServerProbe(1000))->plan(Tier::Web, $this->options());
     $described = implode("\n", array_map(static fn (Step $step): string => $step->describe(), $plan));
-    $this->assertStringContainsString('agent-safe-pipeline/v0.5.0/packaging/install.sh', $described);
+    $this->assertStringContainsString('decionis/agentsafe/v0.5.0/packaging/install.sh', $described);
+    $this->assertMatchesRegularExpression('#AGENTSAFE_RELEASE_BASE=\W*https://github\.com/decionis/agentsafe/releases/download\W#', $described);
     $this->assertMatchesRegularExpression('/AGENTSAFE_RELEASE_TAG=\W*v0\.5\.0\W/', $described);
     $this->assertStringNotContainsString('/master/', $described);
   }

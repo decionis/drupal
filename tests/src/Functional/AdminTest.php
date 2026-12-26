@@ -50,6 +50,23 @@ final class AdminTest extends BrowserTestBase {
   }
 
   /**
+   * Renders both injected controllers when the Commerce submodule is absent.
+   */
+  public function testChecklistAndReportsWithoutCommerce(): void {
+    $this->drupalLogin($this->drupalCreateUser(['administer decionis', 'view decionis decisions']));
+    $session = $this->assertSession();
+    $this->drupalGet('/admin/commerce/decionis/checklist');
+    $session->statusCodeEquals(200);
+    $session->pageTextContains('Protection score');
+    $this->drupalGet('/admin/commerce/decionis/report/xray');
+    $session->statusCodeEquals(200);
+    $session->pageTextContains('Run Store X-ray first');
+    $this->drupalGet('/admin/commerce/decionis/report/shadow/export.csv');
+    $session->statusCodeEquals(200);
+    $session->responseContains('score_out_of_100');
+  }
+
+  /**
    * Tests that the connect form is prefilled and needs the terms.
    */
   public function testTheConnectFormIsPrefilledAndNeedsTheTerms(): void {

@@ -231,26 +231,10 @@ final class CommerceHooks {
         '#type' => 'select',
         '#title' => $this->t('Variation field holding the unit cost'),
         '#options' => $options,
-        '#default_value' => (string) \Drupal::config('decionis_commerce.settings')->get('cost_field'),
+        '#config_target' => 'decionis_commerce.settings:cost_field',
         '#description' => $this->t('Margin rules need a cost base. Map the field your store keeps cost in, or fill the cost field the recipe adds with <code>drush decionis:cost-import costs.csv</code>.'),
       ],
     ];
-    $form['#submit'][] = [self::class, 'saveCostField'];
-  }
-
-  /**
-   * Saves the mapped cost field.
-   *
-   * @param array<string, mixed> $form
-   *   The settings form with the allowed cost-field options.
-   * @param \Drupal\Core\Form\FormStateInterface $formState
-   *   The submitted state containing the selected field name.
-   */
-  public static function saveCostField(array &$form, FormStateInterface $formState): void {
-    $field = (string) $formState->getValue('cost_field');
-    if (array_key_exists($field, $form['cost']['cost_field']['#options'] ?? [])) {
-      \Drupal::configFactory()->getEditable('decionis_commerce.settings')->set('cost_field', $field)->save();
-    }
   }
 
   /**

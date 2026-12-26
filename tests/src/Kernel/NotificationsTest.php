@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\decionis\Kernel;
 
+use Drupal\Core\Form\FormState;
 use Drupal\decionis\Entity\Decision;
+use Drupal\decionis\Form\SettingsForm;
 use Drupal\decionis\Gate\Settings;
 use Drupal\decionis\Notification\Digest;
 use Drupal\decionis\Notification\Nudges;
@@ -94,6 +96,51 @@ final class NotificationsTest extends KernelTestBase {
     $this->assertSame(1, $nudges->deliver());
     $this->assertSame(0, $nudges->deliver());
     $this->assertCount(1, $this->container->get('messenger')->messagesByType('warning'));
+  }
+
+  /**
+   * The base settings form stores typed values and validates digest recipients.
+   */
+  public function testSettingsFormSavesTypedValuesAndAuthorizedRecipients(): void {
+    $forms = $this->container->get('form_builder');
+    $this->container->get('current_user')->setAccount($this->admin);
+    $id = (int) $this->admin->id();
+    $this->config('decionis.settings')->clear('budget_ms')->clear('digest')->save();
+    $form = $forms->getForm(SettingsForm::class);
+    $this->assertArrayNotHasKey('replay_concurrency', $form);
+    $this->assertSame(120, $form['budget_ms']['#default_value']);
+    $this->assertSame([], $form['digest']['recipients']['#default_value']);
+    $state = (new FormState())->setValues([
+      'budget_ms' => '275',
+      'policy_version' => '  ' . str_repeat('a', 123) . '  ',
+      'actions_mode' => [
+        'order_acceptance' => ['failure' => 'closed'],
+        'agent_tool' => ['failure' => 'open'],
+        'refund_request' => ['failure' => 'open'],
+      ],
+      'digest' => ['enabled' => 1, 'day' => '4', 'recipients' => [['target_id' => $id], ['target_id' => $id]]],
+    ]);
+    $forms->submitForm(SettingsForm::class, $state);
+    $this->assertSame([], $state->getErrors());
+    $storage = $this->container->get('config.storage');
+    $saved = $storage->read('decionis.settings');
+    $this->assertSame(275, $saved['budget_ms']);
+    $this->assertSame(str_repeat('a', 120), $saved['policy_version']);
+    $this->assertSame('open', $saved['failure']['order_acceptance']);
+    $this->assertSame('closed', $saved['failure']['agent_tool']);
+    $this->assertSame('open', $saved['failure']['refund_request']);
+    $this->assertTrue($saved['digest']['enabled']);
+    $this->assertSame(4, $saved['digest']['day']);
+    $this->assertSame([$id], $saved['digest']['recipients']);
+    $form = $forms->getForm(SettingsForm::class);
+    $this->assertSame($id, (int) $form['digest']['recipients']['#default_value'][0]->id());
+
+    $viewer = User::create(['name' => 'digest-viewer', 'status' => 1]);
+    $viewer->save();
+    $invalid = (new FormState())->setValues(['digest' => ['enabled' => 1, 'day' => '1', 'recipients' => [['target_id' => $viewer->id()]]]]);
+    $forms->submitForm(SettingsForm::class, $invalid);
+    $this->assertArrayHasKey('digest][recipients', $invalid->getErrors());
+    $this->assertSame($saved['digest'], $storage->read('decionis.settings')['digest']);
   }
 
   /**

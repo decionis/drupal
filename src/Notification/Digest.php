@@ -8,6 +8,7 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Form\ConfigTarget;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\KeyValueStore\KeyValueFactoryInterface;
 use Drupal\Core\Lock\LockBackendInterface;
@@ -38,9 +39,6 @@ final class Digest {
    * Opt-in configuration kept apart from recipients' private email addresses.
    */
   public static function form(array $form): array {
-    $config = \Drupal::config('decionis.settings');
-    $ids = (array) ($config->get('digest.recipients') ?? []);
-    $users = \Drupal::entityTypeManager()->getStorage('user')->loadMultiple($ids);
     $form['digest'] = [
       '#type' => 'details',
       '#title' => t('Weekly Shadow digest'),
@@ -50,21 +48,21 @@ final class Digest {
     $form['digest']['enabled'] = [
       '#type' => 'checkbox',
       '#title' => t('Send the weekly digest'),
-      '#default_value' => (bool) $config->get('digest.enabled'),
+      '#config_target' => 'decionis.settings:digest.enabled',
     ];
     $form['digest']['recipients'] = [
       '#type' => 'entity_autocomplete',
       '#title' => t('Recipients'),
       '#target_type' => 'user',
       '#tags' => TRUE,
-      '#default_value' => array_values($users),
+      '#config_target' => new ConfigTarget('decionis.settings', 'digest.recipients', [self::class, 'recipientUsers'], [self::class, 'recipientIds']),
       '#selection_settings' => ['include_anonymous' => FALSE],
       '#description' => t('Select up to 100 active users who can administer Decionis Commerce. Permission is checked again before each email.'),
     ];
     $form['digest']['day'] = [
       '#type' => 'select',
       '#title' => t('Day'),
-      '#default_value' => (int) $config->get('digest.day'),
+      '#config_target' => new ConfigTarget('decionis.settings', 'digest.day', fromConfig: 'intval'),
       '#options' => [t('Monday'), t('Tuesday'), t('Wednesday'), t('Thursday'), t('Friday'), t('Saturday'), t('Sunday')],
     ];
     return $form;
@@ -94,14 +92,23 @@ final class Digest {
   }
 
   /**
-   * Saves only local account ids; addresses are resolved at delivery time.
+   * Loads the selected users for the autocomplete element.
+   *
+   * @param int[]|null $ids
+   *   The stored local account IDs.
+   *
+   * @return \Drupal\Core\Entity\EntityInterface[]
+   *   The existing user entities.
    */
-  public static function submit(FormStateInterface $state): void {
-    $values = (array) $state->getValue('digest', []);
-    $ids = array_values(array_unique(array_map(static fn (array $item): int => (int) $item['target_id'], (array) ($values['recipients'] ?? []))));
-    \Drupal::configFactory()->getEditable('decionis.settings')
-      ->set('digest.enabled', !empty($values['enabled']))->set('digest.recipients', $ids)
-      ->set('digest.day', max(0, min(6, (int) ($values['day'] ?? 0))))->save();
+  public static function recipientUsers(?array $ids): array {
+    return array_values(\Drupal::entityTypeManager()->getStorage('user')->loadMultiple($ids ?? []));
+  }
+
+  /**
+   * Stores distinct local account IDs; addresses are resolved at delivery time.
+   */
+  public static function recipientIds(mixed $items): array {
+    return array_values(array_unique(array_map('intval', array_column((array) $items, 'target_id'))));
   }
 
   /**

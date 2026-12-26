@@ -15,12 +15,6 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Resolves durable live Shadow captures.
- *
- * @QueueWorker(
- *   id = "decionis_shadow",
- *   title = @Translation("Decionis Commerce Shadow evaluations"),
- *   cron = {"time" = 20},
- * )
  */
 #[QueueWorker(id: 'decionis_shadow', title: new TranslatableMarkup('Decionis Commerce Shadow evaluations'), cron: ['time' => 20])]
 final class ShadowWorker extends QueueWorkerBase implements ContainerFactoryPluginInterface {

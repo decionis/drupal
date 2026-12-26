@@ -42,10 +42,11 @@ final class CostTest extends DecionisCommerceTestBase {
     $this->assertArrayHasKey('field_unit_cost', $options);
     $this->assertArrayNotHasKey('price', $options, 'the sale price is never offered as its own cost');
 
-    $state = (new FormState())->setValues(['cost_field' => 'field_unit_cost']);
+    $state = (new FormState())->setValues(['cost_field' => 'field_unit_cost', 'replay_concurrency' => '7']);
     $this->container->get('form_builder')->submitForm(SettingsForm::class, $state);
     $this->assertSame([], $state->getErrors());
     $this->assertSame('field_unit_cost', $this->config('decionis_commerce.settings')->get('cost_field'));
+    $this->assertSame(7, $this->config('decionis_commerce.settings')->get('replay_concurrency'));
 
     $variation = ProductVariation::create(['type' => 'default', 'sku' => 'MAPPED', 'price' => new Price('100', 'USD'), 'field_unit_cost' => '61.5', 'status' => 1]);
     $variation->save();

@@ -77,7 +77,7 @@ vendor/bin/drush cr
 
 Projects built from `drupal/recommended-project` already use `https://packages.drupal.org/8`. If
 yours does not, first run `composer config repositories.drupal composer https://packages.drupal.org/8`.
-`composer require drush/drush` adds `vendor/bin/drush` to a project; a global `drush` works the same
+`composer require 'drush/drush:^12 || ^13'` adds `vendor/bin/drush` to a project; a global `drush` works the same
 where it is installed. Use `docroot` instead of `web` if that is your Drupal root. The [downloads page](https://commerce.decionis.com/downloads)
 has the ZIP alternative, its checksum and provenance, and the
 [Getting Started guide](https://commerce.decionis.com/downloads/drupal/getting-started).
