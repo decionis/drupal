@@ -187,7 +187,7 @@ final class Setup {
       // environment are read by PID 1; only this non-secret YAML is public.
       ['AgentSafe configuration', $etc . '/agentsafe.yaml', $config, 0644, FALSE],
       [$separate ? sprintf('Fincra secret key for AgentSafe (the %s key of gateway "%s", from the Fincra dashboard)', $live ? 'live' : 'test', $gateway->id()) : 'Fincra secret key for AgentSafe', $etc . '/fincra-api-key', $secret, 0600, TRUE],
-      [$separate ? 'Decionis key for AgentSafe (this site\'s key: drush key:value-get ' . Credentials::API_KEY . ')' : 'Decionis key for AgentSafe', $etc . '/decionis-api-key', $decionis, 0600, TRUE],
+      [$separate ? 'Decionis key for AgentSafe (this site\'s key: vendor/bin/drush key:value-get ' . Credentials::API_KEY . ')' : 'Decionis key for AgentSafe', $etc . '/decionis-api-key', $decionis, 0600, TRUE],
       ['Decionis workspace for AgentSafe', $etc . '/environment', 'DECIONIS_TENANT_ID=' . $this->settings->get('org_id') . "\n", 0600, FALSE],
     ];
     foreach ($files as [$description, $path, $content, $mode, $secretContent]) {

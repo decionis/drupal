@@ -51,10 +51,10 @@ final class ReportTest extends CommerceBrowserTestBase {
     $this->drupalGet('/admin/commerce/decionis/report/xray');
     $session = $this->assertSession();
     $session->statusCodeEquals(200);
-    $session->pageTextContains('unsigned estimate');
+    $session->pageTextContains('this report is not signed');
     $session->pageTextContains('nothing left this site');
     $session->pageTextContains('cumulative refunded payments');
-    $session->pageTextContains('1 orders sold under your margin floor');
+    $session->pageTextContains('1 order sold under your margin floor');
     $session->pageTextContains('NGN');
     $session->pageTextContains('Current cost coverage');
     $session->pageTextContains('Protection score');
@@ -62,7 +62,7 @@ final class ReportTest extends CommerceBrowserTestBase {
     $session->responseNotContains('never-report@example.com');
     $this->drupalGet('/admin/commerce/decionis/report/xray/export.csv');
     $session->responseHeaderContains('Content-Type', 'text/csv');
-    $session->responseContains('unsigned estimate');
+    $session->responseContains('this report is not signed');
     $session->responseContains('score_out_of_100');
     $session->responseContains('refund_replay_basis');
     $session->responseNotContains('never-report@example.com');
@@ -92,7 +92,7 @@ final class ReportTest extends CommerceBrowserTestBase {
     $session->responseNotContains('private-customer-reference');
     $this->drupalGet('/admin/commerce/decionis/report/shadow/export.csv');
     $session->responseContains($dossier);
-    $session->responseContains('unsigned summary');
+    $session->responseContains('this summary is not signed');
     $session->responseContains('coverage');
     $session->responseNotContains('private-customer-reference');
     $content = $this->getSession()->getPage()->getContent();

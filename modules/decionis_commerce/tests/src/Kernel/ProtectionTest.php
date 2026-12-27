@@ -34,7 +34,8 @@ final class ProtectionTest extends DecionisCommerceTestBase {
   public function testFreshConnectedAndFullySetUp(): void {
     $service = $this->container->get(Protection::class);
     $fresh = $service->read();
-    $this->assertSame(20, $fresh['score'], 'fresh Commerce has the four hooks, but no other setup evidence');
+    $this->assertSame(22, $fresh['score'], 'fresh Commerce has the four hooks, out of the 90 points that apply without Fincra');
+    $this->assertFalse($fresh['checks']['custody']['applies'], 'key custody applies only with a Fincra gateway');
     $this->assertCount(7, $fresh['checks']);
     foreach ($fresh['checks'] as $check) {
       $this->assertNotEmpty($check['route']);
@@ -42,7 +43,7 @@ final class ProtectionTest extends DecionisCommerceTestBase {
     $state = $this->container->get('state');
     $state->set(Binding::STATE, ['org_id' => 'synthetic-workspace', 'api_key' => 'synthetic-key-reference']);
     $connected = $service->read();
-    $this->assertSame(35, $connected['score']);
+    $this->assertSame(39, $connected['score']);
     $currency = $this->store->getDefaultCurrencyCode();
     $this->container->get(CostFields::class)->ensure();
     $variation = ProductVariation::create(['type' => 'default', 'sku' => 'PROTECTION-COST', 'price' => new Price('100', $currency), CostFields::FIELD => new Price('60', $currency)]);
@@ -59,7 +60,7 @@ final class ProtectionTest extends DecionisCommerceTestBase {
     $complete = $service->read();
     $this->assertSame(100, $complete['score']);
     foreach ($complete['checks'] as $check) {
-      $this->assertSame($check['weight'], $check['points'], $check['label']);
+      $this->assertSame($check['weight'], $check['points'], (string) $check['label']);
     }
     $this->config('decionis_commerce.settings')->set('limits.NGN', Limits::defaults('NGN'))->save();
     $untuned = $service->read();

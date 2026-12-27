@@ -1,27 +1,423 @@
+/*
+ * Decionis Commerce admin pages. Colours come from the active admin theme:
+ * Drupal 11.3+'s default_admin (--admin-*), contrib Gin (--gin-*) or Claro
+ * (--color-*), with plain fallbacks. Background and text always come from the
+ * same theme, so a surface never stays light while its text turns light.
+ */
+
+/*
+ * Prose stays readable on wide screens; tables keep the full width. Measured
+ * in rem, not ch: the admin theme's "0" is wide, so 70ch ran to about 90
+ * characters a line. 38rem holds about 70 to 75.
+ */
+.decionis-page p,
+.decionis-report p,
+.decionis-page li,
+.decionis-page caption,
+form[class^="decionis"] p,
+form[class^="decionis"] li,
+form[class^="decionis"] caption,
+form[class^="decionis"] .form-item__description,
+form[class^="decionis"] .description {
+  max-width: 38rem;
+  text-wrap: pretty;
+}
+/* Field help reads as a note, not a paragraph across the whole form. */
+form[class^="decionis"] .form-item__description,
+form[class^="decionis"] .description {
+  max-width: 34rem;
+}
+/* A caption is a line of help above its table, not a banner across it. */
+.decionis-page caption,
+form[class^="decionis"] caption {
+  text-align: start;
+  caption-side: top;
+}
+
+/* Connection, safe mode and plan: one block at the top. */
+.decionis-status:not(.messages) {
+  margin-block: 0 1.5rem;
+}
+.decionis-status p {
+  margin-block: 0 0.35rem;
+}
+
+/* The largest catch: the one number worth reading first. */
 .decionis-catch {
-  padding: 1rem;
-  margin-block: 1rem;
-  border-inline-start: 0.3rem solid currentColor;
-  background: #f5f7f8;
-  color: #222;
+  margin-block: 0 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--admin-color-border, var(--gin-border-color, var(--color-gray-200, #d3d4d9)));
+  border-radius: var(--gin-border-m, 0.5rem);
+  background: var(--admin-color-bg-surface-nested, var(--gin-bg-layer2, var(--color-gray-050, #f3f4f9)));
+  color: var(--admin-color-text, var(--gin-color-text, inherit));
 }
 .decionis-catch h2 {
-  margin-block-start: 0;
+  margin-block: 0 0.25rem;
+  font-size: 1rem;
 }
-.decionis-catch a,
+.decionis-catch .decionis-catch__amount {
+  margin-block: 0 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.decionis-catch .button {
+  margin-block-start: 0.75rem;
+  margin-inline: 0;
+}
+
+/* Links set side by side, never run together. */
+.decionis-links ul,
+ul.decionis-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+/* The admin theme's item-list rules load later; outrank them. */
+.decionis-page ul.decionis-links {
+  margin: 1rem 0 1.5rem;
+}
+.decionis-page .decionis-links li {
+  margin: 0;
+  list-style: none;
+}
+
+/* Dates and amounts are short enough to stay on one line at every width. */
+.decionis-when,
+.decionis-money {
+  white-space: nowrap;
+}
+/* Words in this module's copy break between words, never mid-word. */
+.decionis-page,
+form[class^="decionis"] {
+  hyphens: manual;
+}
+
+/* Enforce and Shadow look different, in words and in weight. */
+.decionis-mode {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--admin-color-border-loud, var(--gin-border-color-layer2, #8e929c));
+  border-radius: 1rem;
+  font-size: 0.875em;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.decionis-mode--enforce {
+  border-color: var(--admin-color-text, var(--gin-color-text, #222330));
+  background: var(--admin-color-text, var(--gin-color-text, #222330));
+  color: var(--admin-color-bg, var(--gin-bg-app, #fff));
+}
+
+/* Held actions waiting for someone: the first line of the status block. */
+.decionis-waiting {
+  margin-block: 0 0.5rem;
+  font-weight: 600;
+}
+
+/* A Dossier id is a measured value: monospace, full size, free to wrap. */
+.decionis-dossier-id {
+  font-family: var(--admin-font-mono, monospace);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+/* Limits: one labelled group per currency, inside the limits section. */
+.decionis-limits-currency h2,
+.decionis-limits-review h2 {
+  margin-block: 1.25rem 0.5rem;
+  font-size: 1.125rem;
+}
+.decionis-limits-review {
+  margin-block-start: 1.5rem;
+}
+
+/* The admin theme paints a disabled primary button as active; show it is not. */
+form[class^="decionis"] .button:disabled,
+form[class^="decionis"] .button.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* A control that is not available says why, quietly. */
+.decionis-muted {
+  color: var(--admin-color-text-soft, var(--gin-color-text-light, var(--color-gray-600, #55565b)));
+}
+
+/* The step that commits a disconnect: filled, so it is never mistaken for a safe default. */
+/* The admin theme styles the confirm button by its ID, so this rule needs
+   matching ID weight; the unused ID in :is() only supplies that weight. */
+:is(#decionis-weight, .button).button.decionis-danger,
+:is(#decionis-weight, .button).button.decionis-danger:is(:hover, :active, :focus) {
+  border-color: var(--admin-color-error, var(--gin-color-danger, #cc3d3d));
+  background: var(--admin-color-error, var(--gin-color-danger, #cc3d3d));
+  color: var(--admin-color-bg, #fff);
+}
+
+/* Drop the primary button's blue glow, but keep the theme's focus ring. */
+:is(#decionis-weight, .button).button.decionis-danger:not(:focus) {
+  box-shadow: none;
+}
+
+/* Two actions in one cell sit apart and line up when they wrap. */
+.decionis-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.decionis-actions .button {
+  margin: 0;
+}
+
+.decionis-catch small,
+.decionis-catch a:not(.button),
 td a + a,
-td small + a {
+td small + a,
+td small {
   margin-inline-end: 0.75rem;
 }
+td,
+.decionis-catch__amount {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The log filter sits on one line where there is room. */
+form.decionis-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 1rem;
+  margin-block: 1.5rem 0;
+}
+form.decionis-filter .form-item,
+form.decionis-filter .form-actions {
+  margin-block: 0.5rem;
+}
+/* On a phone every filter takes the full width, so the edges line up. */
+@media (max-width: 47.99em) {
+  form.decionis-filter .form-item {
+    flex: 1 1 100%;
+  }
+  form.decionis-filter input,
+  form.decionis-filter select {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+/* A rule code is never hyphenated; on a phone it may break rather than widen the table. */
+td.decionis-reason,
+.decionis-page td.decionis-reason {
+  hyphens: manual;
+}
+@media (max-width: 47.99em) {
+  td.decionis-reason,
+  .decionis-page td.decionis-reason {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Long ids and amounts wrap instead of pushing tables past a phone screen. */
+.decionis-page td {
+  overflow-wrap: break-word;
+}
+
+/*
+ * Drupal 11.5's default admin theme pads the top bar by the sidebar width,
+ * which is 80vw on a phone, so the breadcrumb and Commerce's top-bar actions
+ * spill off screen. Below 64rem the sidebar is an overlay; give the space back
+ * on this module's pages. Remove once core no longer reserves it.
+ */
+@media (max-width: 63.99rem) {
+  :is(#extra-specificity-hack, [data-drupal-admin-styles]).admin--navigation-top-bar.top-bar {
+    padding-inline: var(--admin-space-m, 1rem);
+  }
+  :is(#extra-specificity-hack, [data-drupal-admin-styles]).admin--navigation-top-bar .top-bar__content {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+/* A per-action note sits under its control, never squeezed beside it. */
+table.decionis-stack td .form-item {
+  display: block;
+  margin-block: 0;
+}
+table.decionis-stack td .form-item__description {
+  max-width: 36ch;
+  margin-block-start: 0.25rem;
+}
+table.decionis-stack select {
+  width: auto;
+  max-width: 100%;
+}
+
+/* On a phone, a settings table row becomes a block with labelled fields. */
+@media (max-width: 47.99em) {
+  .decionis-page th,
+  .decionis-page td,
+  form[class^="decionis"] th,
+  form[class^="decionis"] td {
+    padding-inline: 0.375rem;
+  }
+  table.decionis-stack thead {
+    display: none;
+  }
+  table.decionis-stack,
+  table.decionis-stack tbody,
+  table.decionis-stack tr,
+  table.decionis-stack td {
+    display: block;
+    width: auto;
+  }
+  table.decionis-stack tr {
+    padding-block: 0.75rem;
+  }
+  table.decionis-stack td {
+    padding-block: 0.25rem;
+    border: 0;
+  }
+  table.decionis-stack td:first-child {
+    font-weight: 600;
+  }
+  table.decionis-stack td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.875em;
+  }
+  table.decionis-stack caption {
+    display: block;
+    text-align: start;
+  }
+  table.decionis-stack select {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+/*
+ * Halted, paused and needs-review outcomes are tinted so a catch is found
+ * without reading every row. The words carry the meaning; the tint only
+ * helps scanning. Admin theme message tokens keep contrast in light and dark.
+ */
+.decionis-outcome {
+  display: inline-block;
+  padding: 0 0.375rem;
+  border-radius: 0.25rem;
+  font-weight: 600;
+}
+.decionis-outcome--halt {
+  background: var(--admin-color-bg-error, #fcf4f2);
+  color: var(--admin-color-text-error, #a51b00);
+}
+.decionis-outcome--pause,
+.decionis-outcome--review {
+  background: var(--admin-color-bg-warning, #fdf8ed);
+  color: var(--admin-color-text-warning, #734c00);
+}
+.decionis-outcome--review {
+  font-weight: 400;
+}
+
+/* What happened to a paused action afterwards, under its outcome. */
+.decionis-then {
+  font-size: 0.875em;
+  color: var(--admin-color-text-soft, var(--gin-color-text-light, #55565b));
+}
+
+/* Checklist status: a word in a pill, tinted by state. */
+.decionis-pill {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border-radius: 1rem;
+  font-size: 0.875em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.decionis-pill--done {
+  background: var(--admin-color-bg-success, #e9fbf5);
+  color: var(--admin-color-text-success, #00573b);
+}
+.decionis-pill--partly {
+  background: var(--admin-color-bg-warning, #fdf8ed);
+  color: var(--admin-color-text-warning, #734c00);
+}
+.decionis-pill--todo {
+  background: var(--admin-color-bg-error, #fcf4f2);
+  color: var(--admin-color-text-error, #a51b00);
+}
+.decionis-pill--none {
+  border: 1px solid var(--admin-color-border, #d3d4d9);
+  font-weight: 400;
+}
+
+/* Withdraw: a link that leads to a confirmation, coloured as a warning. */
+a.decionis-danger-link {
+  color: var(--admin-color-text-error, var(--gin-color-danger, #a51b00));
+}
+
+/* The limits review: one bordered block, the step the page is now on. */
+.decionis-limits-review {
+  padding: 0.25rem 1rem 0.5rem;
+  border: 1px solid var(--admin-color-border-loud, var(--gin-border-color-layer2, #8e929c));
+  border-radius: 0.5rem;
+}
+.decionis-limits-review h2:focus {
+  outline-offset: 0.25rem;
+}
+
+@media (max-width: 47.99em) {
+  /* A log card leaves out what it has nothing to say about. */
+  table.decionis-stack td.decionis-empty {
+    display: none;
+  }
+  /* A log card reads as label and value side by side. */
+  table.decionis-log td[data-label] {
+    position: relative;
+    padding-inline-start: 7.5rem;
+    font-weight: 400;
+  }
+  table.decionis-log td[data-label]::before {
+    position: absolute;
+    inset-inline-start: 0.375rem;
+    width: 6.5rem;
+    color: var(--admin-color-text-soft, var(--gin-color-text-light, #55565b));
+  }
+  table.decionis-log td.decionis-when {
+    font-weight: 600;
+  }
+  /* "Details" is already the link's own text. */
+  table.decionis-stack td.decionis-details::before {
+    content: none;
+  }
+  /* A long page title (a confirmation's question) wraps instead of being cut
+     off. The admin theme truncates it by class; the unused ID in :is() only
+     supplies matching weight. */
+  :is(#decionis-weight, .decionis-title, h1).page-title {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+  }
+}
+
 @media print {
   .toolbar,
   .decionis-report-links,
+  .decionis-no-print,
   .tabs,
   nav {
     display: none !important;
   }
   .decionis-catch {
     break-inside: avoid;
+    background: none;
   }
   table {
     width: 100%;

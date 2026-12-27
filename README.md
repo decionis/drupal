@@ -5,18 +5,18 @@ account. The **Store X-ray** runs on the site, separates currencies and shows wh
 missing. It sends nothing off the site and labels its results as estimates.
 
 After connection, Decionis Commerce evaluates commerce actions against your workspace's policy.
-Shadow Mode records what would have been held or blocked without holding up a shopper or an admin
-save. You can then choose **Enforce this one** for an action when the server confirms an
-entitlement. Remote decisions can carry signed Decision Dossiers; pending checks and local
+Shadow Mode records what your policy would have paused for approval or halted, without holding up
+a shopper or an admin save. You can then choose **Start enforcing** for one action at a time when
+the server confirms an entitlement, and **Return to Shadow** whenever you want. Remote decisions can carry signed Decision Dossiers; pending checks and local
 estimates are identified separately.
 
 [Drupal project](https://www.drupal.org/project/decionis) · [Issue queue](https://www.drupal.org/project/issues/decionis)
 
 ## Availability
 
-Local Store X-ray, the Shadow journey and enforcement on your workspace's plan are available.
-Tuned-limit publication, billing-contact confirmation and workspace ownership claims are not yet
-available in this beta.
+Local Store X-ray, the Shadow journey, enforcement on your workspace's plan and publishing tuned
+limits to your workspace are available. Billing-contact confirmation and workspace ownership claims
+are not yet available in this beta.
 
 This module is a public beta. The official [Decionis Commerce project](https://www.drupal.org/project/decionis)
 hosts the public release series, with a [module-only GitHub mirror](https://github.com/decionis/drupal).
@@ -24,7 +24,7 @@ Use the [downloads page](https://commerce.decionis.com/downloads) for verified p
 release files, checksums, provenance and the Getting Started guide.
 The machine name remains `decionis` and the Composer identity remains `drupal/decionis`.
 Beta releases are not covered by Drupal's security advisory policy. The earlier private **0.1.1**
-artifact remains a separate historical release. [Contact Decionis](https://decionis.com/contact)
+artifact remains a separate historical release. [Contact Decionis Commerce](https://decionis.com/contact)
 for connected-service access and support.
 
 ## Requirements
@@ -58,7 +58,10 @@ The [downloads page](https://commerce.decionis.com/downloads) has the ZIP altern
 and provenance.
 
 For the base module, enable **Decionis Commerce** on the Extend page (`/admin/modules`), or run
-`vendor/bin/drush en decionis -y`.
+`vendor/bin/drush en decionis -y`. On a Commerce store, also enable **Decionis Commerce for Drupal
+Commerce** (`decionis_commerce`) there; enabling it adds the Cost field. The recipe below is
+optional: it reapplies the same store configuration and is the repeatable path for scripted
+installs.
 
 On Drupal 10 and 11, the Decionis store commands support Drush 12 and 13. For a new Commerce 3
 site, run `composer require 'drupal/commerce:^3.3.13' 'drush/drush:^12 || ^13'`. Existing Commerce 2
@@ -84,10 +87,15 @@ has not changed.
 
 ## Configuration
 
-Give site administrators the `administer decionis` permission. Open **Configuration → Web services
-→ Decionis Commerce** (`/admin/commerce/config/decionis`) to configure the module. On a Commerce
-store, start with the local Store X-ray. To enable connected Shadow checks, open
-`/admin/commerce/config/decionis/connect`.
+Give site administrators the `administer decionis` permission. On a Commerce store, open
+**Commerce → Decionis Commerce** (`/admin/commerce/decionis/decisions`). Its tabs are **Decisions**,
+**Pending approvals**, **Store X-ray**, **Settings** and **Protection checklist**; **Settings** has its own
+tabs for **Limits**, **Import costs**, **Sandbox** and, on a store with a Fincra payment gateway, **AgentSafe
+preview**. The **Pending approvals** tab shows
+how many held actions need someone. The same settings are also
+linked from **Commerce → Configuration** and **Configuration → Web services**. Start with the local
+Store X-ray. To enable connected Shadow checks, open `/admin/commerce/config/decionis/connect`.
+With the Help module enabled, **Help → Decionis Commerce** explains the terms used on these pages.
 
 ### 1. Add variation costs
 
@@ -98,9 +106,12 @@ field where your store already records unit costs.
 
 Enter costs in each variation's sale currency. The X-ray, settings and status report show both
 variation coverage and order-line coverage. Missing or mismatched costs remain **not covered**.
-To import a spreadsheet, export `sku,cost` (optionally `sku,cost,currency`) and use **Import variation
-costs** at `/admin/commerce/decionis/cost-import`. The UI accepts up to 2 MiB and 5,000 rows, checks
-all rows before starting its Batch run, and reports any save failure. The Drush alternative remains:
+To import a spreadsheet, use **Import costs** at `/admin/commerce/decionis/cost-import`.
+**Download a template with your current SKUs and costs** gives a `sku,cost,currency` file to fill
+in; `sku,cost` also works. **Check file** validates every row and shows how many costs are new,
+how many replace a different cost and how many are unchanged, with the first ten changes. Nothing is
+saved until you choose **Import**, which then saves in a Batch run and reports any save failure. The
+UI accepts up to 2 MiB and 5,000 rows. The Drush alternative remains:
 
 ```bash
 vendor/bin/drush decionis:cost-import costs.csv
@@ -124,10 +135,14 @@ site. Refund history contains each payment’s cumulative refunded amount, not i
 
 ### 3. Tune the limits
 
-At `/admin/commerce/config/decionis`, each currency has a refund ceiling, margin floor, stacking
-ceiling and repeat-refund limit. Findings show the observations behind each suggestion; editing a
-value updates the counts. Saving keeps the limits in Drupal configuration, so normal config sync
-can deploy them. Rerun an existing X-ray after changing limits.
+On the **Limits** tab under Settings (`/admin/commerce/config/decionis/limits`), each currency has a
+refund ceiling, margin floor, stacking ceiling and repeat-refund limit. Findings show the
+observations behind each suggestion; editing a value updates the counts. **Review limit changes**
+lists each changed limit with its saved value, the new value, what the new value would have flagged
+and the value in force now. The review holds those values: **Save limits** (or **Save and publish
+limits** when connected) saves exactly what was reviewed and keeps it in Drupal configuration, so
+normal config sync can deploy it. Each field states the range it accepts. The Settings page shows
+where the limits stand and links to the tab. Rerun an existing X-ray after changing limits.
 
 Each signal needs at least 20 observations to draft a percentile. Refunds and stacking use the
 95th percentile; the repeat threshold is one above its 95th percentile because reaching it flags
@@ -147,17 +162,29 @@ The other defaults are a 12% margin floor (capped at the observed median when av
 stacking ceiling and repeat threshold 3. These are starting amounts, not exchange-rate conversions.
 The page identifies every fallback and its sample count.
 
-Accepted limits drive the local X-ray and sandbox. When connected, **Save configuration** also
-requests publication through the bounded Drupal handoff. The native key retains only decision
-scopes. Each currency is labelled **Published as version …** only after the service confirms
-publication; that version is pinned for subsequent live checks. Otherwise it remains **Not yet
-published** and the reason is shown. A 403/404 response keeps limits local. A conflict or owner-review
+Accepted limits drive the local X-ray and sandbox. When connected, **Save and publish limits**
+also requests publication through the bounded Drupal handoff; with nothing changed and every
+currency already published, there is nothing to publish. The native key retains only decision
+scopes. Each currency is labelled **In force: published as version …** only after the service
+confirms publication; that version is pinned for subsequent live checks. Otherwise it remains
+**Draft, not in force** and the reason is shown. A 403/404 response keeps limits local. A conflict or owner-review
 requirement must be resolved before assuming the local values govern remote decisions.
+
+To change the pin by hand, open **Advanced** in Settings. **Policy version** lists your workspace's
+active policy and the versions that have signed decisions for this site, newest first. **Another
+version…** accepts a version copied from the workspace; one that does not exist makes every check
+fail, and each action's failure setting then applies.
 
 ### 4. Connect, then see the first replay results
 
-Open `/admin/commerce/config/decionis/connect`. The form asks for business name, billing email,
-site URL and acceptance of the terms. You do not paste a key.
+Open `/admin/commerce/config/decionis/connect`. The form asks for business name, billing email
+(typed twice), site URL and acceptance of the terms, and lists what is sent. You do not paste a
+key. Enter the store owner's address as the billing email: plan, billing and connection codes go
+there, and this beta cannot move a workspace to another owner later. The checkbox to also check
+the last 90 days of orders, refunds and promotions in Shadow Mode is on by default; it shows the
+recent order count, is off when that is over 1,000 and is not shown when there are no recent
+orders, so a large history can be replayed later with `vendor/bin/drush decionis:replay`. On a
+connected site the page says so and offers Disconnect instead of a second connection.
 
 The service fetches a signed one-time challenge from `/.well-known/decionis-challenge` or
 `/decionis/challenge`. Allow these routes while connecting, including during maintenance mode.
@@ -169,8 +196,8 @@ After connecting in Shadow, a progress page evaluates the first bounded replay b
 opening **Decisions** at `/admin/commerce/decionis/decisions`. Cron continues the remaining
 90-day history. Remote concurrency defaults to four requests and is configurable from one to
 eight. Repeating the same source/entity/policy replay updates its row instead of doubling counts.
-If the API is unavailable, the page shows the actual failed/ungoverned status; it cannot promise a
-signed catch. **Connected historical replay runs in Shadow Mode, so it is not metered as
+If the API is unavailable, the page says the action ran without a policy check; it cannot promise
+a signed catch. **Connected historical replay runs in Shadow Mode, so it is not metered as
 governed actions on any plan.** On the free plan it uses the plan's 1,000 Shadow Mode actions a
 month, shared with live Shadow checks; once those are used, further Shadow checks are refused until
 the 1st (UTC) or until a plan is chosen. Check that allowance before replaying a large history on
@@ -186,21 +213,54 @@ history before the first binding is established.
 
 ### 5. Review a catch and enforce one action
 
-The Decisions page shows every action's effective mode, plain-language reasons and the largest
-held or blocked item in each currency. **Verify** displays signature status, key id, signed policy
-version when present, and evidence completeness. **Download Dossier** preserves the full Dossier payload, including its signed artifacts. An unavailable, incomplete or invalid proof is never labelled verified.
+The Decisions page opens with a status block: held actions waiting for someone (with their value
+and a link to **Pending approvals**) and which actions are enforced. The connection, safe mode and
+plan sit in a closed section, and move into view when one needs attention. Then come the largest item your policy paused or halted (or would have) in each
+currency, a **Protection by action** table with enforced actions first and an **Enforce** or
+**Shadow** badge, and a **Decision log** with plain-language reasons, 25 rows a page, newest first;
+select **When** or **At stake** to sort. Filter the log by action (or select an action's name in a
+row), outcome (halted or paused, or would have been; halted; paused for approval; without a policy
+check; or waiting for one), a date range, or an order or item number; an order number also finds
+the refunds on its payments. A paused row links to its approval, and each approval links back to
+its decision. Outcomes read as **Would proceed**, **Would have paused for approval**, **Would have
+halted**, **Paused for approval** or **Halted**; the CSV export keeps the machine values.
+**Details** opens one decision with its rule codes, the workspace policy version and the full
+Dossier id. **Verify the signature** displays signature status, key id, signed policy version when
+present, and evidence completeness. **Download the Dossier (JSON)** downloads the full Dossier payload; if Decionis Commerce cannot be reached, the
+download returns to the Decisions page with the reason. The download preserves the full Dossier payload, including its signed artifacts. An unavailable, incomplete or invalid proof is never labelled verified.
 
-Each action links to **Enforce this one**, showing the last 90 days' count, amount involved and
-expected approval frequency. Only that action changes, through a permission-checked confirmation
-form. Enforcement follows the workspace's plan, the same plan ladder every Decionis module uses:
+Each action links to **Start enforcing**, showing what would have been halted or paused in the
+last 90 days and the amount at stake, the limits in force for that action (or that none are
+published from this site, so the workspace policy decides), and listing what changes: what is halted, whether a paused action
+waits on **Pending approvals** or is halted because that action has no approval path, and what
+happens if Decionis Commerce cannot answer. Only that action changes, through a
+permission-checked confirmation form. Enforcement follows the workspace's plan, the same plan ladder every Decionis module uses:
 every plan can enforce, and each enforced action counts as a governed action. The Free plan
-enforces 50 governed actions a month; after that Decionis answers in Shadow Mode, so the action
-runs and the Decisions page records why (`PLAN_SHADOW_MODE`). Only the selected action is enabled.
+enforces 50 governed actions a month (the admin pages call them enforced actions); after that Decionis answers in Shadow Mode, so the action
+runs and the Decisions page records why (`PLAN_SHADOW_MODE`). The plan line counts the enforced
+actions this site has sent this month and warns from 40 on the Free plan. The workspace meter
+also counts other sites and modules, so the site's count is the least the workspace has used. Only the selected action is enabled.
 The control stays disabled with the server's reason while entitlement is absent or expired. Sites
 still on the earlier trial lifecycle keep it: a server-issued **trial available** state lets the
 confirmation request the 14-day trial, and trial and payment-grace deadlines return actions to
 Shadow locally when they pass. [Pricing](https://decionis.com/pricing) describes the plans.
-Settings also allow returning an action to Shadow without deleting history.
+Settings shows each action's mode with the same **Start enforcing** or **Return to Shadow**
+link; it never changes a mode on **Save configuration**, so every switch to Enforce passes this
+confirmation. A store set to enforce store-wide before this change keeps that setting; return an
+action to Shadow from its row. **Return to Shadow** returns an action to Shadow without deleting
+history. Approvals already waiting stay on Pending approvals.
+
+**Pending approvals** shows why each action paused, who asked, what is at stake, its state and its
+deadline. An approver decides in Decionis Commerce; the page asks for decisions when it opens and
+cron asks every five minutes. A store administrator then selects **Run once**, which runs exactly
+the paused action, once: the approval is already the second check. With several ready, **Review and
+run all approved** lists them with their total before running. **Withdraw…** opens a confirmation
+before a held action is cancelled, which cannot be undone. If the approval request could not reach
+Decionis Commerce, the row says approval was not requested yet; the page and cron ask again, or
+select **Request approval again**. Actions that ran, were refused, expired or were withdrawn stay
+under **Recently settled** for 14 days with what happened and what to do next, and the decision log
+shows the same ending on the decision's row. Who asked, and who ran or withdrew an action, are kept
+as local user ids; no name leaves the site.
 
 For a Fincra store, start with orders, prices or promotions. Commerce Fincra has no ordinary
 refund operation in Drupal. Fincra advises a separate customer payout for refund requests other
@@ -220,23 +280,30 @@ aggregate currency totals and links to the per-action controls, without customer
 codes. Schedule `vendor/bin/drush cron` or the protected cron URL independently of page traffic, and configure Drupal mail for delivery. On hosts where response completion cannot be confirmed, page-triggered automatic cron leaves this work queued so it cannot delay a save or checkout.
 
 **Protection checklist** at `/admin/commerce/decionis/checklist` explains seven weighted checks:
-connection, active hooks, cost coverage, tuned limits, an enforced action, payment-key custody and
-observed outside refunds. Each missing check links to a fix. This setup score is not a safety
+connection, store checks switched on, cost coverage, tuned limits, an enforced action, payment-key
+custody (Fincra hosting, optional) and observed outside refunds. Each missing check links to a
+fix. A check that does not apply to the store, such as payment-key custody without a Fincra
+gateway, shows **Not applicable** and is left out of the score. This setup score is not a safety
 certification or transaction authorization.
 
-The **Owner and agency report** offers X-ray and 90-day Shadow views, CSV exports and browser
+The **Shadow report** offers X-ray and 90-day Shadow views, CSV exports and browser
 printing to PDF. Aggregate reports are unsigned; the X-ray is explicitly an estimate. The Shadow
-report lists available individual Dossier references and verification links. No currency conversion
-or customer detail is added.
+report names the store, the window and when it was generated, shows each flagged action's target
+by order number or product, and keeps the individual Dossier references and verification links in
+a collapsed **Evidence** section that is left out of print. No currency conversion or customer
+detail is added.
 
 ## Enforcement and coverage
 
-| Result    | Refund, price, promotion, stock in Enforce                                    | Checkout in Enforce                                      |
-| --------- | ----------------------------------------------------------------------------- | -------------------------------------------------------- |
-| ALLOW     | Runs                                                                          | Order proceeds                                           |
-| ESCALATE  | Refunds/prices wait for an approver; unsupported held actions are refused     | Proceeds; a shopper is never held                        |
-| BLOCK     | Refused with the policy's reason                                              | Refused at review with a neutral message                 |
-| No answer | Refused by default, or runs as ungoverned under the configured failure policy | Proceeds within the configured budget, marked ungoverned |
+| Policy answer      | Refund, price, promotion, stock in Enforce                                                 | Checkout in Enforce                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Proceed            | Runs                                                                                       | Order proceeds                                                        |
+| Pause for approval | Refunds/prices wait for an approver; an action with no approval path is halted             | Proceeds; a shopper is never kept waiting                             |
+| Halt               | Halted with the policy's reason                                                            | Stopped at review with a neutral message                              |
+| No answer          | Halted by default, or runs logged as unchecked under the action's failure setting          | Proceeds within the configured budget, logged as unchecked            |
+
+The CSV export keeps the machine values (`ALLOW`, `ESCALATE`, `BLOCK`,
+and the `ungoverned` effect for an unchecked action).
 
 The default synchronous checkout budget remains 120 ms. Shadow permits the action and records
 its eventual result separately. Refunds are checked on the refund form before the gateway call;
@@ -245,8 +312,10 @@ orders at their placement hooks; manual stock writes with Commerce Stock before 
 Custom code that skips forms/entity validation or writes directly to the database can bypass
 these hook points. Unknown cost prevents a margin-coverage claim.
 
-Held refunds and price changes appear at `/admin/commerce/decionis/approvals`. A user with
-_approve decionis holds_ opens the exact proposal in Presence. A valid single-use grant can run it
+Held refunds and price changes appear at `/admin/commerce/decionis/approvals`, which asks
+Decionis Commerce for decisions each time it opens; cron asks every five minutes too. A user with
+_approve decionis holds_ opens the exact proposal in Decionis Commerce to approve or refuse it.
+Staff whose refund is paused are told it is waiting on this page. A valid single-use grant can run it
 once; changed, expired, already-run or stale-connection proposals are refused. Managed approver
 notifications remain dependent on the service's delivery setup.
 
@@ -276,7 +345,7 @@ codes. Keys and site credentials are excluded from configuration exports and log
 
 ## Optional admin tools and AgentSafe
 
-The **Local sandbox** at `/admin/commerce/decionis/sandbox` runs the same synthetic-store report
+The **Sandbox** at `/admin/commerce/decionis/sandbox` runs the same synthetic-store report
 as `vendor/bin/drush decionis:sandbox --authority=local`, through the Batch API. It checks hook wiring and
 labels every result **sandbox, not production evidence**. Its ephemeral signatures prove only
 that the local demo path works. The status report also identifies inactive hooks.
@@ -287,7 +356,7 @@ cannot undo; use a staging copy if the site's hooks do so. A schema change durin
 cleanup and exit code 2. Exit 0 means the tested boundary holds; exit 1 means exposure.
 
 [AgentSafe](https://github.com/decionis/agentsafe) can hold a supported Fincra gateway's
-payment key under a separate service identity. The admin **AgentSafe dry-run preview** at
+payment key under a separate service identity. The admin **AgentSafe preview** at
 `/admin/commerce/decionis/gateway-preview` shows the plan and file contents with secrets redacted.
 Installation and key movement remain Drush/host operations:
 
@@ -358,7 +427,16 @@ workspace in Shadow. `--policy=<version>` pins a published policy for hosted/acc
 - **Challenge not readable:** allow the two challenge routes. Public URLs must be HTTPS on the
   default port; configure Drupal's trusted reverse proxy settings when needed.
 - **Enforce unavailable:** the server has not granted a current enforcement entitlement. The plan
-  notice explains it; changing local config cannot override it.
+  notice explains it; changing local config cannot override it. **The plan has not been read yet**
+  means cron has not run since connecting; **could not be reached** means the last hourly read
+  failed, and the notice shows when it was tried. Run cron and check outbound HTTPS.
+- **Decisions say "Ran without a policy check" or "Halted: no policy answer":** Decionis Commerce
+  did not answer within the budget, so the action's failure setting applied. The status block at
+  the top of Decisions shows whether the service is answering now. **Ran without a margin check**
+  means the variation had no usable cost, not an outage.
+- **Verify says the service could not be reached:** nothing is wrong with the record; try again
+  later. **Verify says the Dossier does not match** is different: the stored action and its signed
+  record disagree, so treat it as an evidence problem and keep both copies.
 - **Inactive hooks:** rebuild caches (`vendor/bin/drush cr`) and rerun the local sandbox. Check custom overrides.
 - **Synchronous DNS warning:** use libcurl with threaded/c-ares resolution or a local caching
   resolver so the Enforce budget covers DNS appropriately.

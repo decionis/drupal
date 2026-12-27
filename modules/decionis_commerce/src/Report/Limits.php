@@ -101,12 +101,17 @@ final class Limits {
       $outside = array_filter($numbers, static fn ($value): bool => $kind === 'margins' ? $value < $threshold : ($kind === 'repeats' ? $value >= $threshold : $value > $threshold));
       $count = count($numbers);
       $within = $count - count($outside);
+      if ($count === 0) {
+        // Nothing to compare yet: say so, instead of "0 of 0".
+        $findings[$limit] = sprintf('No %s in the last 90 days yet, so this is the starting limit. It is checked against your history once there is some.', ['refunds' => 'refunded payments', 'margins' => 'orders with a recorded cost', 'stacking' => 'discounted orders', 'repeats' => 'repeat refunds'][$kind]);
+        continue;
+      }
       $text = sprintf('%d of %d observations are within this limit; %d would be flagged.', $within, $count, count($outside));
       if ($kind === 'refunds') {
         $text = sprintf('%d of %d cumulative refunded payments are at or below %s %s; the %d above it total %s %s. These are payment totals, not individual refund events.', $within, $count, $currency, number_format($threshold, 2), count($outside), $currency, number_format(array_sum($outside), 2));
       }
       if (in_array($limit, $values['defaults'] ?? [], TRUE)) {
-        $text .= sprintf(' Fewer than %d observations: using the documented starting point%s.', self::MINIMUM, $kind === 'margins' && $count > 0 ? ', capped at the observed median' : '');
+        $text .= sprintf(' Fewer than %d observations: using the documented starting point%s.', self::MINIMUM, $kind === 'margins' ? ', capped at the observed median' : '');
       }
       $findings[$limit] = $text;
     }

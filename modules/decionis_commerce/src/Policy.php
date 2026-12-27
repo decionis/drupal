@@ -14,8 +14,11 @@ use Drupal\Core\KeyValueStore\KeyValueFactoryInterface;
 use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\decionis\Gate\Credentials;
 use Drupal\decionis\Gate\Settings;
+use Drupal\decionis\Report\Activity;
+use Drupal\decionis_commerce\Form\LimitsForm;
 use GuzzleHttp\Psr7\HttpFactory;
 use Psr\Http\Client\ClientInterface;
+use Drupal\decionis\Report\Health;
 
 /**
  * Publishes bounded local limits and remembers only confirmed policy receipts.
@@ -117,6 +120,58 @@ final class Policy {
   }
 
   /**
+   * The limits this site published and the workspace confirmed, if current.
+   *
+   * @return array{version: string, limits: array<string, array<string, mixed>>}|null
+   *   The confirmed version and its limits by currency, or NULL when nothing
+   *   from this connection is live.
+   */
+  public function published(): ?array {
+    $receipt = $this->keyValue->get('state')->get(self::RECEIPT);
+    if (!is_array($receipt) || ($receipt['stale'] ?? FALSE) === TRUE || !is_string($receipt['policy_version'] ?? NULL) || $this->identity() === NULL || ($receipt['connection_id'] ?? NULL) !== $this->identity() || $receipt['policy_version'] !== $this->settings->get('policy_version') || !is_array($receipt['limits'] ?? NULL)) {
+      return NULL;
+    }
+    return ['version' => $receipt['policy_version'], 'limits' => $receipt['limits']];
+  }
+
+  /**
+   * The published limits that apply to one action, as label and value lines.
+   *
+   * @return list<string>|null
+   *   Lines such as "Refund amount needing approval: USD 250.00"; an empty
+   *   list when no published limit applies to the action; NULL when nothing
+   *   from this site is live.
+   */
+  public function rule(string $action): ?array {
+    $published = $this->published();
+    if ($published === NULL) {
+      return NULL;
+    }
+    $keys = match ($action) {
+      'refund_request' => ['refund_limit', 'repeat_limit'],
+      'order_acceptance' => ['margin_floor'],
+      'promotion_change' => ['stacking_ceiling'],
+      default => [],
+    };
+    $lines = [];
+    foreach ($published['limits'] as $currency => $values) {
+      foreach ($keys as $key) {
+        if (!isset($values[$key]) || !is_numeric($values[$key])) {
+          continue;
+        }
+        $value = (float) $values[$key];
+        $shown = match ($key) {
+          'refund_limit' => Activity::money($value, (string) $currency),
+          'repeat_limit' => (string) (int) $value,
+          default => rtrim(rtrim(number_format($value, 2), '0'), '.') . '%',
+        };
+        $lines[] = (string) LimitsForm::label($key, FALSE) . ($key === 'refund_limit' || count($published['limits']) === 1 ? '' : ' (' . $currency . ')') . ': ' . $shown;
+      }
+    }
+    return array_values(array_unique($lines));
+  }
+
+  /**
    * Resolves an uncertain prior request before publishing the saved choices.
    *
    * @param array $limits
@@ -195,6 +250,7 @@ final class Policy {
         return ['status' => 'conflict'];
       }
       $this->configFactory->getEditable('decionis.settings')->set('policy_version', $receipt['policy_version'])->save();
+      Health::record('publish', TRUE);
       return ['status' => 'published', 'version' => $receipt['policy_version']];
     }
     catch (HttpException $error) {
@@ -209,6 +265,7 @@ final class Policy {
       if ($error->status >= 400 && $error->status < 500) {
         $this->keyValue->get('state')->delete(self::PENDING);
       }
+      Health::record('publish', $error->status < 500);
       return [
         'status' => match ($error->status) {
         403, 404 => 'unavailable',
@@ -220,6 +277,7 @@ final class Policy {
     }
     catch (\Throwable) {
       // An uncertain response keeps its replay identity for the next save.
+      Health::record('publish', FALSE);
       return ['status' => 'failed'];
     }
     finally {

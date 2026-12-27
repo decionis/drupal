@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\decionis\Gate;
 
 use Decionis\Client\Decision\Verdict;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\decionis\Report\Reasons;
 
 /**
  * What the gate did with an action, and why.
@@ -61,22 +63,23 @@ final class Outcome {
    * A message safe to show the person who tried the action.
    */
   public function message(bool $customer): string {
+    // Translated here: these strings reach staff and shoppers on every store.
     if ($this->effect === 'held') {
-      return 'This action needs approval before it can run. It has been sent to an approver.';
+      return (string) new TranslatableMarkup('This action is paused for approval and has not run. You don’t need to try again: an approver decides in Decionis Commerce, then a store administrator runs it once from Pending approvals.');
     }
     if ($this->effect === 'blocked' && ($this->reasons[0] ?? NULL) === SafeMode::HALT_REASON) {
       return $customer
-        ? 'Checkout is temporarily paused by the store. Please try again later.'
-        : 'Decionis Commerce safe mode is halting this action; nothing was run.';
+        ? (string) new TranslatableMarkup('Checkout is temporarily paused by the store. Please try again later.')
+        : (string) new TranslatableMarkup('Decionis Commerce safe mode is halting this action; nothing was run.');
     }
     if ($this->effect === 'failed_closed') {
-      return 'Decionis could not check this action, so it was not run. Try again shortly.';
+      return (string) new TranslatableMarkup('Decionis Commerce could not check this action, so it was not run. Try again shortly.');
     }
     if ($customer) {
-      return 'We could not complete this order as it stands. Please review your cart or contact us.';
+      return (string) new TranslatableMarkup('We could not complete this order as it stands. Please review your cart or contact us.');
     }
-    $reason = $this->reasons[0] ?? 'POLICY';
-    return sprintf('Blocked by your Decionis policy (%s).', $reason);
+    // Staff see the rule in words; the code stays in the log and the Dossier.
+    return (string) new TranslatableMarkup('Halted by your Decionis Commerce policy. @reason If the change is still needed, ask a store administrator.', ['@reason' => Reasons::text($this->reasons[0] ?? 'POLICY')]);
   }
 
 }

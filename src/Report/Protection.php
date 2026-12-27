@@ -9,6 +9,7 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\State\StateInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\decionis\Gate\Settings;
 use Drupal\decionis_commerce\Gateway\Custody;
 use Drupal\decionis_commerce\Report\Coverage;
@@ -17,6 +18,9 @@ use Drupal\decionis_commerce\Sandbox\Wiring;
 
 /**
  * Seven named, locally observable setup checks, weighted to 100 points.
+ *
+ * A check that does not apply to the store is left out, and the score is
+ * scaled to 100 over the checks that do.
  *
  * A setup score does not certify a site or authorize a transaction.
  */
@@ -62,22 +66,30 @@ final class Protection {
     }
     $enforced = $this->settings->connected() && in_array('enforce', array_map($this->settings->mode(...), $actions), TRUE);
     $outside = (int) $this->database->select('decionis_decision', 'd')->condition('effect', 'outside')->condition('hook', 'outside_refund')->condition('authority', Summary::DEMO, '<>')->countQuery()->execute()->fetchField() > 0;
+    $active = count(array_filter($wiring['points']));
+    $total = count($wiring['points']);
     $checks = [
-      'connected' => ['label' => 'Connected', 'share' => $this->settings->connected() ? 1 : 0, 'detail' => 'A workspace and site-bound credentials are present.', 'route' => 'decionis.connect'],
-      'hooks' => ['label' => 'Hook points active', 'share' => $hooked ? 1 : 0, 'detail' => sprintf('%d of %d hooks active; %d custom overrides need review.', count(array_filter($wiring['points'])), count($wiring['points']), count($wiring['overrides'])), 'route' => 'decionis.sandbox'],
-      'costs' => ['label' => 'Cost coverage', 'share' => $cost, 'detail' => self::coverageText($coverage), 'route' => 'decionis.cost_import'],
-      'limits' => ['label' => 'Limits tuned', 'share' => $tuned ? 1 : 0, 'detail' => 'Every store currency uses history-derived or edited limits, without fallback defaults.', 'route' => 'decionis.settings'],
-      'enforced' => ['label' => 'At least one action enforced', 'share' => $enforced ? 1 : 0, 'detail' => 'An action is in Enforce and the current server entitlement allows it.', 'route' => 'decionis.decisions'],
-      'custody' => ['label' => 'Payment key held by AgentSafe', 'share' => $this->custody() ? 1 : 0, 'detail' => 'The configured payment key is held by AgentSafe under root or a separate user, outside Drupal’s account.', 'route' => 'decionis.gateway_preview'],
-      'outside' => ['label' => 'Outside refunds visible', 'share' => $outside ? 1 : 0, 'detail' => 'At least one outside refund has reached the local payment-update observer. Configure and test your payment webhook if none has arrived.', 'route' => 'decionis.checklist', 'fragment' => 'outside-refunds'],
+      'connected' => ['label' => new TranslatableMarkup('Connected'), 'share' => $this->settings->connected() ? 1 : 0, 'detail' => new TranslatableMarkup('This site is connected to a Decionis Commerce workspace.'), 'route' => 'decionis.connect'],
+      'hooks' => ['label' => new TranslatableMarkup('Store checks switched on'), 'share' => $hooked ? 1 : 0, 'detail' => $wiring['overrides'] === [] ? new TranslatableMarkup('@active of @total store checks are switched on.', ['@active' => $active, '@total' => $total]) : new TranslatableMarkup('@active of @total store checks are switched on; @count custom changes to them need review.', ['@active' => $active, '@total' => $total, '@count' => count($wiring['overrides'])]), 'route' => 'decionis.sandbox'],
+      'costs' => ['label' => new TranslatableMarkup('Cost coverage'), 'share' => $cost, 'detail' => self::coverageText($coverage), 'route' => 'decionis.cost_import'],
+      'limits' => ['label' => new TranslatableMarkup('Limits tuned'), 'share' => $tuned ? 1 : 0, 'detail' => new TranslatableMarkup('Every store currency has limits from your history or your own edits, none left at the starting default.'), 'route' => $commerce ? 'decionis_commerce.limits' : 'decionis.settings'],
+      'enforced' => ['label' => new TranslatableMarkup('At least one action enforced'), 'share' => $enforced ? 1 : 0, 'detail' => new TranslatableMarkup('At least one action is in Enforce, and your plan allows enforcing.'), 'route' => 'decionis.decisions'],
+      // Only Fincra's key can be moved to AgentSafe today: without a Fincra
+      // gateway the check does not apply and is left out of the score.
+      'custody' => ['label' => new TranslatableMarkup('Payment key kept outside Drupal (Fincra hosting, optional)'), 'share' => $this->custody() ? 1 : 0, 'detail' => new TranslatableMarkup('Your Fincra payment key is held by AgentSafe, outside Drupal’s own account.'), 'route' => 'decionis.gateway_preview', 'applies' => Enforcement::fincraEnabled()],
+      'outside' => ['label' => new TranslatableMarkup('Outside refunds visible'), 'share' => $outside ? 1 : 0, 'detail' => new TranslatableMarkup('A refund made in your payment provider, outside Drupal, has reached this site. If none has, set up and test your provider’s refund notifications.'), 'route' => 'decionis.checklist', 'fragment' => 'outside-refunds'],
     ];
-    $score = 0;
+    $points = 0;
+    $possible = 0;
     foreach ($checks as $key => &$check) {
+      $check['applies'] ??= TRUE;
       $check['weight'] = self::WEIGHTS[$key];
-      $check['points'] = (int) floor(self::WEIGHTS[$key] * max(0.0, min(1.0, $check['share'])) + 0.000001);
-      $score += $check['points'];
+      $check['points'] = $check['applies'] ? (int) floor(self::WEIGHTS[$key] * max(0.0, min(1.0, $check['share'])) + 0.000001) : 0;
+      $points += $check['points'];
+      $possible += $check['applies'] ? $check['weight'] : 0;
     }
     unset($check);
+    $score = $possible === 0 ? 0 : (int) round($points * 100 / $possible);
     return ['score' => $score, 'checks' => $checks, 'coverage' => $coverage];
   }
 
@@ -87,7 +99,7 @@ final class Protection {
   public static function coverageText(array $coverage): string {
     $v = $coverage['variations'];
     $o = $coverage['order_lines'];
-    return sprintf('Variations with cost: %d of %d (%s%%). Order lines with cost: %d of %d (%s%%).', $v['costed'], $v['total'], $v['percent'], $o['costed'], $o['total'], $o['percent']);
+    return (string) new TranslatableMarkup('Variations with cost: @v_costed of @v_total (@v_percent%). Order lines with cost: @o_costed of @o_total (@o_percent%).', ['@v_costed' => $v['costed'], '@v_total' => $v['total'], '@v_percent' => $v['percent'], '@o_costed' => $o['costed'], '@o_total' => $o['total'], '@o_percent' => $o['percent']]);
   }
 
   /**

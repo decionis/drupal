@@ -65,6 +65,9 @@ final class ConnectReplayTest extends CommerceBrowserTestBase {
     $entry = reset($entries);
     $this->assertInstanceOf(Decision::class, $entry);
     $this->assertSame('fixture-policy-1', $entry->value('policy_version'));
+    // The log links each row to its own view, which carries the evidence.
+    $this->assertSession()->linkByHrefExists('/admin/commerce/decionis/decisions?decision=' . $entry->id());
+    $this->drupalGet('/admin/commerce/decionis/decisions', ['query' => ['decision' => $entry->id()]]);
     $this->assertSession()->pageTextContains($entry->value('dossier_id'));
     $this->assertSession()->linkByHrefExists('/admin/commerce/decionis/decisions/' . $entry->id() . '/verify');
     \Drupal::state()->resetCache();
@@ -147,7 +150,7 @@ final class ConnectReplayTest extends CommerceBrowserTestBase {
    */
   private function connect(): void {
     $this->drupalGet('/admin/commerce/config/decionis/connect');
-    $this->submitForm(['business_name' => 'Synthetic replay store', 'billing_email' => 'billing@example.com', 'terms' => TRUE], 'Connect to Decionis Commerce');
+    $this->submitForm(['business_name' => 'Synthetic replay store', 'billing_email' => 'billing@example.com', 'billing_email_confirm' => 'billing@example.com', 'terms' => TRUE], 'Connect to Decionis Commerce');
   }
 
 }

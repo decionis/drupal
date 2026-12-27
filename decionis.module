@@ -12,8 +12,17 @@ declare(strict_types=1);
 
 use Drupal\Core\Hook\Attribute\LegacyHook;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\decionis\Hook\CoreHooks;
+
+/**
+ * Implements hook_help().
+ */
+#[LegacyHook]
+function decionis_help(string $route_name, RouteMatchInterface $route_match): ?string {
+  return \Drupal::service(CoreHooks::class)->help($route_name, $route_match);
+}
 
 /**
  * Implements hook_cron().

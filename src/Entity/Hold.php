@@ -83,6 +83,9 @@ final class Hold extends ContentEntityBase {
     $fields['grant_token'] = BaseFieldDefinition::create('string_long')->setLabel('Grant');
     $fields['log_id'] = BaseFieldDefinition::create('integer')->setLabel('Decision log entry');
     $fields['at_stake'] = BaseFieldDefinition::create('decimal')->setLabel('Value at stake')->setSetting('precision', 19)->setSetting('scale', 6);
+    // Local user ids, never sent: who asked, and who withdrew or ran it.
+    $fields['requested_by'] = BaseFieldDefinition::create('integer')->setLabel('Requested by');
+    $fields['resolved_by'] = BaseFieldDefinition::create('integer')->setLabel('Withdrawn or run by');
     $fields['created'] = BaseFieldDefinition::create('created')->setLabel('Held at');
     $fields['changed'] = BaseFieldDefinition::create('changed')->setLabel('Updated');
     return $fields;

@@ -7,29 +7,33 @@ namespace Drupal\decionis\Form;
 use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\ConfigTarget;
 use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Form\ToConfig;
 use Drupal\Core\Url;
+use Drupal\decionis\Connect\Connector;
 use Drupal\decionis\Gate\SafeMode;
 use Drupal\decionis\Gate\Settings;
+use Drupal\decionis\Controller\DashboardController;
 use Drupal\decionis\Notification\Digest;
+use Drupal\decionis\Report\Activity;
+use Drupal\decionis\Report\Health;
 use Drupal\decionis\Report\Plan;
 use Drupal\decionis\Report\Protection;
+use Drupal\decionis\Report\Versions;
 use Drupal\decionis_commerce\Form\LimitsForm;
 use Drupal\decionis_commerce\Report\Coverage;
 
 /**
- * Shadow or Enforce, store-wide and per action; failure policy; budget.
+ * Modes, failure policy, budget, policy version and limits.
+ *
+ * Modes are shown here and changed on their own confirmation pages.
  */
 final class SettingsForm extends ConfigFormBase {
 
-  public const ACTIONS = [
-    'refund_request' => 'Refunds',
-    'price_change' => 'Price changes',
-    'promotion_change' => 'Promotions and coupons',
-    'order_acceptance' => 'Order placement (checkout)',
-    'inventory_mutation' => 'Stock adjustments',
-    'agent_tool' => 'Agent tool calls',
-  ];
+  public const ACTIONS = Activity::LABELS;
+
+  /**
+   * The policy choice that reads the typed version instead.
+   */
+  private const OTHER_VERSION = '_other';
 
   /**
    * {@inheritdoc}
@@ -49,24 +53,36 @@ final class SettingsForm extends ConfigFormBase {
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state): array {
+    $form['#attached']['library'][] = 'decionis/admin';
     /** @var \Drupal\decionis\Gate\Settings $settings */
     $settings = \Drupal::service(Settings::class);
-    if (!$form_state->has('decionis_modes')) {
-      $form_state->set('decionis_modes', ['connection' => $settings->connectionIdentity(), 'active' => $settings->enforcementAllowed()]);
-    }
-    $form['mode_token'] = ['#type' => 'hidden', '#default_value' => \Drupal::csrfToken()->get($this->getFormId() . ':' . (string) $settings->connectionIdentity() . ':' . ($settings->enforcementAllowed() ? 'active' : 'shadow'))];
+    $health = \Drupal::service(Health::class)->read();
     $form['status'] = [
       '#type' => 'item',
       '#title' => $this->t('Connection'),
-      '#markup' => $settings->connected()
-        ? $this->t('Connected to workspace @org.', ['@org' => $settings->get('org_id')])
-        : $this->t('Not connected. <a href=":url">Connect to Decionis Commerce</a> after exploring your local Store X-ray.', [':url' => Url::fromRoute('decionis.connect')->toString()]),
+      '#plain_text' => $health['text'],
+      '#wrapper_attributes' => ['class' => $health['level'] === 'warning' ? ['messages', 'messages--warning'] : []],
     ];
+    if ($settings->connected() && $this->currentUser()->hasPermission('administer decionis')) {
+      $form['check'] = [
+        '#type' => 'submit',
+        '#value' => $this->t('Check connection now'),
+        '#name' => 'check_connection',
+        '#submit' => ['::checkConnection'],
+        '#limit_validation_errors' => [],
+      ];
+    }
+    if (!$settings->connected()) {
+      $form['connect'] = [
+        '#type' => 'link',
+        '#title' => $this->t('Connect to Decionis Commerce'),
+        '#url' => Url::fromRoute('decionis.connect'),
+        '#attributes' => ['class' => ['button', 'button--primary']],
+        '#prefix' => '<p>' . $this->t('Run Store X-ray first to see what your own history shows. Connecting starts in Shadow Mode: every action still runs.') . '</p>',
+      ];
+    }
     if ($settings->copied()) {
       $form['copy'] = DisconnectForm::copyNotice();
-    }
-    if ($settings->connected() || $settings->copied()) {
-      $form['disconnect'] = ['#type' => 'link', '#title' => $this->t('Disconnect this site'), '#url' => Url::fromRoute('decionis.disconnect')];
     }
     $form['entitlement'] = [
       '#type' => 'item',
@@ -77,83 +93,136 @@ final class SettingsForm extends ConfigFormBase {
       $form['safe_mode'] = [
         '#type' => 'item',
         '#title' => $this->t('Safe mode'),
-        '#plain_text' => \Drupal::service(SafeMode::class)->describe(),
+        '#plain_text' => \Drupal::service(SafeMode::class)->describe(FALSE),
         '#description' => $this->t('Set by an owner or administrator in Decionis Commerce. It overrides the modes below while it is set.'),
       ];
     }
     $protection = \Drupal::state()->get('decionis.protection');
     if (is_array($protection)) {
+      $weak = ($protection['tier'] ?? '') === 'web';
       $form['protection'] = [
         '#type' => 'item',
         '#title' => $this->t('Payment API protection (AgentSafe)'),
-        '#markup' => '<span class="' . (($protection['tier'] ?? '') === 'web' ? 'color-warning' : 'color-success') . '">' . htmlspecialchars((string) ($protection['protection'] ?? '')) . '</span>',
+        // The tier is stated in words, not only by colour.
+        '#markup' => '<span class="' . ($weak ? 'color-warning' : 'color-success') . '"><strong>' . ($weak ? $this->t('Weaker boundary:') : $this->t('Protected:')) . '</strong> ' . htmlspecialchars((string) ($protection['protection'] ?? '')) . '</span>',
       ];
     }
-    $storeMode = [self::class, 'storeMode'];
-    $actionMode = [self::class, 'actionMode'];
-    $requiresSelection = $settings->selectionsRequired();
-    $form['mode'] = [
-      '#type' => 'radios',
-      '#title' => $this->t('Store-wide mode'),
-      '#options' => ['shadow' => $this->t('Shadow: log what the policy would do, run everything'), 'enforce' => $this->t('Enforce: act on the verdict')],
-      '#config_target' => new ConfigTarget('decionis.settings', 'mode', $storeMode, $storeMode),
-      '#disabled' => !$settings->enforcementAllowed(),
-      '#description' => $settings->trialAvailable() ? $this->t('Start your free enforcement trial by choosing “Enforce this one” on the Decisions page.') : '',
+    // Modes are shown, never edited, here: switching an action to Enforce
+    // goes through its confirmation page, with the forecast and what changes.
+    $form['modes'] = [
+      '#type' => 'details',
+      '#title' => $this->t('Shadow and Enforce'),
+      '#open' => $settings->connected(),
+      '#description' => $this->t('Start or stop enforcing one action at a time. What happens when Decionis Commerce cannot answer applies in Enforce and can be set now.'),
     ];
-    if ($requiresSelection) {
-      $form['mode']['#default_value'] = 'shadow';
+    if ($settings->get('mode') === 'enforce') {
+      $form['modes']['store'] = ['#markup' => '<p>' . $this->t('This store was set to enforce every action that follows the store-wide mode. Return an action to Shadow from its row.') . '</p>'];
     }
-    $form['actions_mode'] = ['#type' => 'details', '#title' => $this->t('Per action'), '#open' => TRUE, '#tree' => TRUE];
-    foreach (self::ACTIONS as $key => $label) {
-      $form['actions_mode'][$key] = [
-        '#type' => 'container',
-        '#attributes' => ['class' => ['container-inline']],
+    $form['modes']['actions_mode'] = [
+      '#type' => 'table',
+      '#caption' => $this->t('Per action'),
+      '#header' => [$this->t('Action'), $this->t('Mode'), $this->t('If Decionis Commerce cannot answer')],
+      '#tree' => TRUE,
+      '#attributes' => ['class' => ['decionis-stack']],
+    ];
+    $admin = $this->currentUser()->hasPermission('administer decionis');
+    // The same order as the Decisions page: enforced actions first.
+    $actions = self::ACTIONS;
+    uksort($actions, static fn (string $a, string $b): int => ($settings->mode($b) === 'enforce') <=> ($settings->mode($a) === 'enforce'));
+    foreach ($actions as $key => $label) {
+      $note = match ($key) {
+        'order_acceptance' => $this->t('Checkout always proceeds, so a shopper is never kept waiting, unless an owner sets safe mode to Halt.'),
+        'agent_tool' => $this->t('If Decionis Commerce cannot answer, agent tool calls are always halted.'),
+        default => '',
+      };
+      $mode = $settings->mode($key);
+      $change = match (TRUE) {
+        !$admin || !$settings->connected() => [],
+        $mode === 'enforce' => ['#type' => 'link', '#title' => $this->t('Return to Shadow<span class="visually-hidden"> for @action</span>', ['@action' => mb_strtolower($label)]), '#url' => Url::fromRoute('decionis.shadow', ['action' => $key])],
+        default => ['#type' => 'link', '#title' => $this->t('Start enforcing<span class="visually-hidden"> @action</span>', ['@action' => mb_strtolower($label)]), '#url' => Url::fromRoute('decionis.enforce', ['action' => $key])],
+      };
+      $form['modes']['actions_mode'][$key] = [
+        'label' => ['#plain_text' => $label],
         'mode' => [
-          '#type' => 'select',
-          '#title' => $label,
-          '#options' => ['inherit' => $this->t('Store-wide'), 'shadow' => $this->t('Shadow'), 'enforce' => $this->t('Enforce')],
-          '#config_target' => new ConfigTarget('decionis.settings', 'actions.' . $key, $actionMode, $actionMode),
-          '#disabled' => !$settings->enforcementAllowed(),
+          'badge' => DashboardController::badge($mode),
+          'change' => $change === [] ? [] : $change + ['#prefix' => ' '],
+          '#wrapper_attributes' => ['data-label' => $this->t('Mode')],
         ],
         'failure' => [
           '#type' => 'select',
-          '#title' => $this->t('If Decionis Commerce cannot decide'),
-          '#options' => ['closed' => $this->t('Hold the action (fail closed)'), 'open' => $this->t('Run it, marked ungoverned (fail open)')],
+          '#title' => $this->t('If Decionis Commerce cannot answer: @action', ['@action' => $label]),
+          '#title_display' => 'invisible',
+          '#options' => ['closed' => $this->t('Halt until it can be checked'), 'open' => $this->t('Run, logged as unchecked')],
           '#config_target' => new ConfigTarget('decionis.settings', 'failure.' . $key, [self::class, 'failureMode']),
           '#disabled' => $key === 'order_acceptance' || $key === 'agent_tool',
-          '#description' => $key === 'order_acceptance' ? $this->t('Checkout always fails open, so a shopper is never held.') : ($key === 'agent_tool' ? $this->t('Agent tool calls always fail closed in Enforce.') : ''),
+          '#description' => $note,
+          '#wrapper_attributes' => ['data-label' => $this->t('If Decionis Commerce cannot answer')],
         ],
       ];
-      if ($requiresSelection) {
-        $form['actions_mode'][$key]['mode']['#default_value'] = $settings->mode($key);
-      }
     }
-    $form['budget_ms'] = [
+    $form['advanced'] = [
+      '#type' => 'details',
+      '#title' => $this->t('Advanced'),
+      '#open' => FALSE,
+    ];
+    $form['advanced']['budget_ms'] = [
       '#type' => 'number',
       '#title' => $this->t('Checkout latency budget (ms)'),
       '#min' => 50,
       '#max' => 1000,
       '#config_target' => new ConfigTarget('decionis.settings', 'budget_ms', [self::class, 'checkoutBudget'], [self::class, 'checkoutBudget']),
-      '#description' => $this->t('After this, checkout proceeds and the order is marked ungoverned.'),
+      '#description' => $this->t('If Decionis Commerce has not answered by then, checkout proceeds and the order is logged as unchecked. A store far from the service may need more.'),
     ];
-    $form['policy_version'] = [
+    $pin = (string) $settings->get('policy_version');
+    $choices = ['' => $this->t('Your workspace’s active policy (recommended)')];
+    foreach (\Drupal::service(Versions::class)->recent() as $version => $last) {
+      $choices[$version] = $this->t('@version (last answered @when)', ['@version' => $version, '@when' => \Drupal::service('date.formatter')->format($last, 'short')]);
+    }
+    if ($pin !== '' && !isset($choices[$pin])) {
+      $choices[$pin] = $this->t('@version (pinned now; has not answered this site)', ['@version' => $pin]);
+    }
+    $choices[self::OTHER_VERSION] = $this->t('Another version…');
+    $form['advanced']['policy_choice'] = [
+      '#type' => 'select',
+      '#title' => $this->t('Policy version'),
+      '#options' => $choices,
+      '#default_value' => $pin,
+      '#description' => $this->t('The versions listed have signed decisions for this site. Publishing limits pins the version it publishes.'),
+    ];
+    $form['advanced']['policy_version'] = [
       '#type' => 'textfield',
-      '#title' => $this->t('Pinned policy version'),
+      '#title' => $this->t('Version to pin'),
       '#config_target' => new ConfigTarget('decionis.settings', 'policy_version', toConfig: [self::class, 'pinnedVersion']),
-      '#description' => $this->t('Empty uses your active policy.'),
+      '#description' => $this->t('Copy it exactly from your Decionis Commerce workspace. A version that does not exist makes every check fail, and the action’s failure setting applies.'),
+      '#states' => ['visible' => [':input[name="policy_choice"]' => ['value' => self::OTHER_VERSION]]],
     ];
     if (\Drupal::hasService(LimitsForm::class)) {
-      \Drupal::service(LimitsForm::class)->build($form, $form_state);
+      // Limits have their own tab and their own review; here, only where they stand.
+      $form['limits'] = \Drupal::service(LimitsForm::class)->summary();
       $coverage = \Drupal::service(Coverage::class)->totals();
       $form['cost_coverage'] = ['#type' => 'item', '#title' => $this->t('Cost coverage'), '#plain_text' => Protection::coverageText($coverage)];
-      $form['replay_concurrency'] = ['#type' => 'number', '#title' => $this->t('Replay requests at once'), '#config_target' => new ConfigTarget('decionis_commerce.settings', 'replay_concurrency', [self::class, 'replayConcurrency'], [self::class, 'replayConcurrency']), '#min' => 1, '#max' => 8, '#required' => TRUE, '#description' => $this->t('Limits background replay concurrency. Checkout keeps its own latency budget.')];
-      $form['tools'] = ['#type' => 'details', '#title' => $this->t('Local first-run tools'), '#open' => TRUE];
-      foreach (['decionis_commerce.xray' => 'Store X-ray', 'decionis.sandbox' => 'Local sandbox', 'decionis.cost_import' => 'Import variation costs', 'decionis.gateway_preview' => 'AgentSafe dry-run preview', 'decionis.checklist' => 'Protection checklist'] as $route => $label) {
-        $form['tools'][$route] = ['#type' => 'link', '#title' => $label, '#url' => Url::fromRoute($route), '#prefix' => '<p>', '#suffix' => '</p>'];
+      $form['advanced']['replay_concurrency'] = ['#type' => 'number', '#title' => $this->t('Replay requests at once'), '#config_target' => new ConfigTarget('decionis_commerce.settings', 'replay_concurrency', [self::class, 'replayConcurrency'], [self::class, 'replayConcurrency']), '#min' => 1, '#max' => 8, '#required' => TRUE, '#description' => $this->t('Limits background replay concurrency. Checkout keeps its own latency budget.')];
+      $steps = [];
+      foreach (['decionis.cost_import' => $this->t('Import costs, so margin can be checked'), 'decionis_commerce.xray' => $this->t('Run Store X-ray on your own history'), 'decionis.sandbox' => $this->t('Try every hook point in the sandbox'), 'decionis.checklist' => $this->t('Review the protection checklist')] as $route => $label) {
+        $steps[] = ['#type' => 'link', '#title' => $label, '#url' => Url::fromRoute($route)];
       }
+      $form['tools'] = ['#type' => 'details', '#title' => $this->t('First steps, on this site only'), '#open' => !$settings->connected(), 'steps' => ['#theme' => 'item_list', '#list_type' => 'ol', '#items' => $steps]];
+      $form['advanced']['gateway_preview'] = ['#type' => 'link', '#title' => $this->t('AgentSafe preview (Fincra hosting)'), '#url' => Url::fromRoute('decionis.gateway_preview'), '#prefix' => '<p>', '#suffix' => '</p>', '#access' => Url::fromRoute('decionis.gateway_preview')->access()];
     }
     $form['#cache']['max-age'] = 0;
-    return parent::buildForm(Digest::form($form), $form_state);
+    $form = parent::buildForm(Digest::form($form), $form_state);
+    // Destructive, so last: after everything a visitor came here to change.
+    if ($settings->connected() || $settings->copied()) {
+      $form['disconnect'] = [
+        '#type' => 'details',
+        '#title' => $this->t('Disconnect'),
+        '#open' => FALSE,
+        '#weight' => 200,
+        'text' => ['#markup' => '<p>' . $this->t('After disconnecting, every action runs without a policy check. The decision log, reports, settings and limits stay on this site.') . '</p>'],
+        'link' => ['#type' => 'link', '#title' => $this->t('Disconnect this site'), '#url' => Url::fromRoute('decionis.disconnect'), '#attributes' => ['class' => ['button', 'button--danger']]],
+      ];
+    }
+    return $form;
   }
 
   /**
@@ -163,56 +232,38 @@ final class SettingsForm extends ConfigFormBase {
     // These two policies are fixed even if older stored values differ.
     $form_state->setValue(['actions_mode', 'order_acceptance', 'failure'], 'open');
     $form_state->setValue(['actions_mode', 'agent_tool', 'failure'], 'closed');
-    parent::validateForm($form, $form_state);
-    if (\Drupal::hasService(LimitsForm::class)) {
-      \Drupal::service(LimitsForm::class)->validate($form, $form_state);
+    // A listed choice is the pin; "Another version" keeps the typed one.
+    $choice = $form_state->getValue('policy_choice');
+    if (is_string($choice) && $choice !== self::OTHER_VERSION) {
+      $form_state->setValue('policy_version', $choice);
     }
+    elseif (trim((string) $form_state->getValue('policy_version')) === '') {
+      $form_state->setErrorByName('policy_version', $this->t('Enter the version to pin, or choose your workspace’s active policy.'));
+    }
+    parent::validateForm($form, $form_state);
     Digest::validate($form, $form_state);
   }
 
   /**
-   * {@inheritdoc}
+   * Asks Decionis Commerce for this workspace's status, now.
+   *
+   * The same call the background check makes, with the same record of it, so
+   * the connection line and the plan agree with what this button says.
    */
-  public function submitForm(array &$form, FormStateInterface $form_state): void {
-    /** @var \Drupal\decionis\Gate\Settings $settings */
-    $settings = \Drupal::service(Settings::class);
-    $built = $form_state->get('decionis_modes');
-    $identity = $settings->connectionIdentity();
-    $token = $form_state->getValue('mode_token');
-    $canChoose = is_array($built) && ($built['active'] ?? FALSE) === TRUE && $identity !== NULL && ($built['connection'] ?? NULL) === $identity && $settings->enforcementAllowed() && is_string($token) && \Drupal::csrfToken()->validate($token, $this->getFormId() . ':' . $identity . ':active');
-    // Core copies mapped values during validation too. Only this submission,
-    // after checking the original connection and token, may change a mode.
-    $form_state->setTemporaryValue('decionis_save_modes', $canChoose);
-    parent::submitForm($form, $form_state);
-    $form_state->setTemporaryValue('decionis_save_modes', FALSE);
-    if ($canChoose) {
-      foreach (array_keys(self::ACTIONS) as $key) {
-        $settings->selectEnforcement($key, $settings->chosen($key) === 'enforce', $identity);
-      }
+  public function checkConnection(array &$form, FormStateInterface $form_state): void {
+    $state = \Drupal::state();
+    try {
+      \Drupal::service(Connector::class)->refresh();
+      $state->delete(Health::FAILED);
+      $state->set('decionis.entitlement_checked', time());
+      Health::record('status', TRUE);
+      $this->messenger()->addStatus($this->t('Decionis Commerce answered: the connection works, and the plan and safe mode shown here are current.'));
     }
-    if (\Drupal::hasService(LimitsForm::class)) {
-      \Drupal::service(LimitsForm::class)->submit($form, $form_state);
+    catch (\Throwable) {
+      $state->set(Health::FAILED, time());
+      Health::record('status', FALSE);
+      $this->messenger()->addError($this->t('Decionis Commerce did not answer. Nothing on this site changed. Check the site’s outbound network access, then try again; actions keep following their “If Decionis Commerce cannot answer” setting meanwhile.'));
     }
-  }
-
-  /**
-   * Maps the store mode and preserves it until the submit guard succeeds.
-   */
-  public static function storeMode(?string $value, ?FormStateInterface $state = NULL): string|ToConfig {
-    if ($state !== NULL && !$state->getTemporaryValue('decionis_save_modes')) {
-      return ToConfig::NoOp;
-    }
-    return $value === 'enforce' ? 'enforce' : 'shadow';
-  }
-
-  /**
-   * Maps per-action modes, including absent selections on older sites.
-   */
-  public static function actionMode(?string $value, ?FormStateInterface $state = NULL): string|ToConfig {
-    if ($state !== NULL && !$state->getTemporaryValue('decionis_save_modes')) {
-      return ToConfig::NoOp;
-    }
-    return in_array($value, ['shadow', 'enforce'], TRUE) ? $value : 'inherit';
   }
 
   /**

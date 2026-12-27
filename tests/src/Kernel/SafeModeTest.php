@@ -120,7 +120,7 @@ final class SafeModeTest extends KernelTestBase {
     $this->assertSame('halt', $safeMode->posture());
     $this->assertTrue($safeMode->adopt(NULL, $identity));
     $this->assertNull($safeMode->posture());
-    $this->assertStringStartsWith('Safe mode: off.', $safeMode->describe());
+    $this->assertStringStartsWith('Safe mode: Off.', $safeMode->describe());
   }
 
   /**

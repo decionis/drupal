@@ -3,3 +3,14 @@ decionis_commerce.xray:
   description: 'An estimate from your own store history, entirely on this site.'
   route_name: decionis_commerce.xray
   parent: system.admin_reports
+decionis_commerce.home:
+  title: 'Decionis Commerce'
+  description: 'Decisions, approvals, Store X-ray and settings.'
+  route_name: decionis.decisions
+  parent: commerce.admin_commerce
+  weight: 50
+decionis_commerce.configuration:
+  title: 'Decionis Commerce'
+  description: 'Connect, choose Shadow or Enforce per action, and set limits.'
+  route_name: decionis.settings
+  parent: commerce.configuration

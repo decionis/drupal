@@ -6,6 +6,7 @@ namespace Drupal\Tests\decionis\Functional;
 
 use Drupal\decionis\Connect\Connector;
 use Drupal\decionis\Connect\Binding;
+use Drupal\decionis\Entity\Hold;
 use Drupal\decionis\Gate\Settings;
 use Drupal\Tests\BrowserTestBase;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -24,7 +25,7 @@ final class AdminTest extends BrowserTestBase {
   /**
    * {@inheritdoc}
    */
-  protected static $modules = ['decionis'];
+  protected static $modules = ['decionis', 'help'];
 
   /**
    * {@inheritdoc}
@@ -67,7 +68,21 @@ final class AdminTest extends BrowserTestBase {
   }
 
   /**
-   * Tests that the connect form is prefilled and needs the terms.
+   * The help page links its first steps instead of printing escaped markup.
+   */
+  public function testTheHelpPageLinksItsSteps(): void {
+    $this->drupalLogin($this->drupalCreateUser(['administer decionis', 'view decionis decisions', 'access help pages']));
+    $this->drupalGet('/admin/help/decionis');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->linkExists('Connect to Decionis Commerce');
+    // A page the user cannot open is named, not linked.
+    $this->assertSession()->pageTextContains('Pending approvals');
+    $this->assertSession()->linkNotExists('Pending approvals');
+    $this->assertSession()->responseNotContains('&lt;a href=');
+  }
+
+  /**
+   * Tests the connect form's prefill: the site, never the installer's email.
    */
   public function testTheConnectFormIsPrefilledAndNeedsTheTerms(): void {
     $this->config('system.site')->set('name', 'Example Shop')->save();
@@ -77,7 +92,10 @@ final class AdminTest extends BrowserTestBase {
     $this->drupalGet('/admin/commerce/config/decionis/connect');
     $session = $this->assertSession();
     $session->fieldValueEquals('business_name', 'Example Shop');
-    $session->fieldValueEquals('billing_email', 'owner@example.com');
+    // The person installing may be an agency; billing belongs to the owner.
+    $session->fieldValueEquals('billing_email', '');
+    $session->pageTextContains('Use the store owner’s email.');
+    $session->fieldExists('billing_email_confirm');
     $session->fieldDisabled('site_url');
     $this->assertStringStartsWith('http', (string) $this->getSession()->getPage()->findField('site_url')?->getValue());
     // Without the terms the form stops before it contacts Decionis.
@@ -163,6 +181,7 @@ final class AdminTest extends BrowserTestBase {
       'intent_hash' => 'sha256:' . str_repeat('a', 64),
       'approval_url' => 'https://presence.example/approve/7',
       'grant_token' => 'grant.not-for-display.sig',
+      'grant_expires' => gmdate('c', time() + 3600),
       'connection_id' => \Drupal::service(Settings::class)->connectionIdentity(),
       'at_stake' => '1200',
       'currency' => 'EUR',
@@ -175,6 +194,55 @@ final class AdminTest extends BrowserTestBase {
     $session->buttonExists('Run once');
     $session->pageTextContains('EUR 1,200.00');
     $session->responseNotContains('grant.not-for-display.sig');
+    $session->pageTextContains('Run by');
+    $session->linkNotExists('Review and run all approved');
+
+    // Two approved actions can run together; either can be withdrawn first.
+    $second = \Drupal::entityTypeManager()->getStorage('decionis_hold')->create([
+      'action' => 'refund_request',
+      'hook' => 'refund_form',
+      'target_type' => 'commerce_payment',
+      'target_id' => '8',
+      'state' => 'approved',
+      'intent' => '{}',
+      'intent_hash' => 'sha256:' . str_repeat('b', 64),
+      'approval_url' => 'https://presence.example/approve/8',
+      'grant_token' => 'grant.second-not-for-display.sig',
+      'connection_id' => \Drupal::service(Settings::class)->connectionIdentity(),
+      'at_stake' => '300',
+      'currency' => 'EUR',
+    ]);
+    $second->save();
+    $this->drupalGet('/admin/commerce/decionis/approvals');
+    $session->pageTextContains('2 actions are approved and ready to run once.');
+
+    // Running several at once is confirmed on its own page, with the total.
+    $this->clickLink('Review and run all approved');
+    $session->addressEquals('/admin/commerce/decionis/approvals/run-all');
+    $session->pageTextContains('Run 2 approved actions?');
+    $session->pageTextContains('Total at stake: EUR 1,500.00.');
+    $session->buttonExists('Run 2 actions');
+
+    // Withdrawing is confirmed too, and cannot be repeated.
+    $this->drupalGet('/admin/commerce/decionis/approvals');
+    $session->linkByHrefExists('/admin/commerce/decionis/approvals/' . $second->id() . '/withdraw');
+    $this->drupalGet('/admin/commerce/decionis/approvals/' . $second->id() . '/withdraw');
+    $session->pageTextContains('Withdraw this refund?');
+    $session->pageTextContains('This cannot be undone');
+    $this->submitForm([], 'Withdraw');
+    $session->pageTextContains('Withdrawn: refund, EUR 300.00');
+    $session->linkNotExists('Review and run all approved');
+    $session->pageTextContains('Recently settled');
+    $this->drupalGet('/admin/commerce/decionis/approvals/' . $second->id() . '/withdraw');
+    $session->pageTextContains('There is nothing to withdraw');
+    $session->buttonNotExists('Withdraw');
+    \Drupal::entityTypeManager()->getStorage('decionis_hold')->resetCache([$second->id()]);
+    $withdrawn = Hold::load($second->id());
+    $this->assertInstanceOf(Hold::class, $withdrawn);
+    $this->assertSame('refused', $withdrawn->value('state'));
+    $this->assertSame('WITHDRAWN', $withdrawn->value('reason'));
+    $this->assertSame('', $withdrawn->value('grant_token'));
+    $this->assertNotSame('', $withdrawn->value('resolved_by'), 'who withdrew it is recorded locally');
   }
 
 }

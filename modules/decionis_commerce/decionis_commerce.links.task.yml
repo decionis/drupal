@@ -1,0 +1,10 @@
+decionis_commerce.xray_tab:
+  title: 'Store X-ray'
+  route_name: decionis_commerce.xray
+  base_route: decionis.decisions
+  weight: 20
+decionis_commerce.limits_tab:
+  title: 'Limits'
+  route_name: decionis_commerce.limits
+  parent_id: decionis.settings_tab
+  weight: 5

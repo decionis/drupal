@@ -8,7 +8,9 @@ use Decionis\Client\Dossier\Jwks;
 use Decionis\Client\Dossier\Verifier;
 use Drupal\decionis\Connect\Binding;
 use Drupal\decionis\Entity\Decision;
+use Drupal\decionis\Entity\Hold;
 use Drupal\decionis\Gate\Credentials;
+use Drupal\decionis\Gate\Settings;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\decionis\Support\EvidenceApi;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -43,15 +45,19 @@ final class DashboardTest extends BrowserTestBase {
     $this->drupalGet('/admin/commerce/decionis/decisions');
     $session = $this->assertSession();
     $session->statusCodeEquals(200);
-    $session->pageTextContains('Largest catch in EUR');
-    $session->pageTextContains('Largest catch in NGN');
+    $session->pageTextContains('Most value flagged in EUR');
+    $session->pageTextContains('Most value flagged in NGN');
     $cards = $this->getSession()->getPage()->findAll('css', '.decionis-catch');
     $this->assertCount(2, $cards);
     $this->assertStringContainsString('EUR 1,200.00', $cards[0]->getText());
     $this->assertStringContainsString('This price is below the recorded cost.', $cards[0]->getText());
     $this->assertStringContainsString('NGN 2,400,000.00', $cards[1]->getText());
-    $session->pageTextContains('1 pending');
-    $session->pageTextContains('Agent tool calls: SHADOW');
+    $session->pageTextContains('1 waiting for a policy check');
+    // Modes appear once, in the protection table, in words.
+    $session->elementTextContains('css', 'table', 'Agent tool calls');
+    // Outcomes are words, not wire codes; the codes stay in the CSV.
+    $session->pageTextContains('Would have halted');
+    $session->responseNotContains('>BLOCK<');
     $session->responseNotContains('<script>unknown_rule</script>');
     $session->pageTextContains('<script>unknown_rule</script>');
     $this->drupalGet('/admin/commerce/decionis/decisions/export.csv');
@@ -81,37 +87,78 @@ final class DashboardTest extends BrowserTestBase {
       $this->assertTrue($verifier->verifyJson($json)->complete, 'the complete downloaded Dossier still verifies');
       $this->assertEquals($api->fixture['record']['dossier_payload'], json_decode($json));
       $this->drupalGet($path . '/verify');
-      $this->assertSession()->pageTextContains('Signature valid. Evidence coverage complete.');
-      $this->assertSession()->pageTextContains('Key id: synthetic-evidence-test');
-      $this->assertSession()->pageTextContains('Signed policy version: signed-policy-v7');
+      $this->assertSession()->pageTextContains('The signature is valid: this record is the one Decionis Commerce signed, unchanged. The evidence is complete.');
+      $this->assertSession()->pageTextContains('with key synthetic-evidence-test');
+      $this->assertSession()->pageTextContains('Signed under workspace policy version signed-policy-v7');
       $this->assertSession()->pageTextNotContains('unsigned-local-policy');
       $this->drupalGet($path . '/verify', ['query' => ['_wrapper_format' => 'drupal_ajax', 'slot' => 'recent']]);
       $commands = json_decode($this->getSession()->getPage()->getContent(), TRUE);
       $insert = array_values(array_filter($commands, static fn (array $command): bool => ($command['command'] ?? '') === 'insert'));
       $this->assertSame('#decionis-proof-recent-' . $entry->id(), $insert[0]['selector']);
-      $this->assertStringContainsString('Signature valid', $insert[0]['data']);
+      $this->assertStringContainsString('The signature is valid', $insert[0]['data']);
       $api->fixture['record']['dossier_payload']->inputs_snapshot->amount = 1;
       $api->write();
       $this->drupalGet($path . '/verify');
-      $this->assertSession()->pageTextContains('Signature NOT VERIFIED');
-      $this->assertSession()->pageTextContains('Signed policy version: unverified');
+      $this->assertSession()->pageTextContains('The signature could NOT be verified');
+      $this->assertSession()->pageTextContains('Signed under workspace policy version unverified');
       $api->fixture['record']['dossier_payload']->inputs_snapshot->amount = 1250;
       array_pop($api->fixture['record']['dossier_payload']->integrity->proof_bundle->artifacts);
       $api->write();
       $this->drupalGet($path . '/verify');
-      $this->assertSession()->pageTextContains('Signature valid. Evidence coverage incomplete.');
+      $this->assertSession()->pageTextContains('Some of the evidence is missing from the record.');
       // A valid foreign Dossier is not this action's evidence.
       $api->fixture['record']['org_id'] = 'foreign-workspace';
       $api->write();
       $this->drupalGet($path . '/verify');
-      $this->assertSession()->pageTextContains('Could not verify this Dossier');
-      $this->assertSession()->pageTextNotContains('Signature valid');
+      $this->assertSession()->pageTextContains('does NOT match this recorded action');
+      $this->assertSession()->pageTextNotContains('could not be reached');
+      $this->assertSession()->pageTextNotContains('The signature is valid');
+      // A failed download returns to the page with the reason, not a bare error.
       $this->drupalGet($path . '/dossier.json');
-      $this->assertSession()->statusCodeEquals(503);
+      $this->assertSession()->statusCodeEquals(200);
+      $this->assertSession()->pageTextContains('could not be downloaded');
+      $this->assertSession()->responseHeaderNotContains('Content-Disposition', 'attachment');
     }
     finally {
       $api->close();
     }
+  }
+
+  /**
+   * A held action shows wherever the owner looks, and the log narrows to it.
+   */
+  public function testWaitingApprovalsAreVisibleAndTheLogFilters(): void {
+    \Drupal::state()->set(Binding::STATE, ['org_id' => EvidenceApi::ORG]);
+    \Drupal::service(Credentials::class)->store('api_key', Credentials::API_KEY, 'Synthetic test key', 'dcy_aaaaaaaa_synthetic-evidence-only');
+    $identity = \Drupal::service(Settings::class)->connectionIdentity();
+    $this->assertNotNull($identity);
+    $held = $this->entry(['action' => 'refund_request', 'hook' => 'payment_operation', 'mode' => 'enforce', 'verdict' => 'ESCALATE', 'effect' => 'held', 'currency' => 'USD', 'at_stake' => '480', 'reasons' => '["refund_over_unattended_limit"]', 'target_type' => 'commerce_payment', 'target_id' => '17']);
+    $this->entry([]);
+    Hold::create(['state' => 'pending', 'action' => 'refund_request', 'hook' => 'payment_operation', 'target_type' => 'commerce_payment', 'target_id' => '17', 'connection_id' => $identity, 'currency' => 'USD', 'at_stake' => '480', 'log_id' => $held->id(), 'reason' => 'refund_over_unattended_limit'])->save();
+    $this->assertSame('Pending approvals (1)', \Drupal::service('plugin.manager.menu.local_task')->createInstance('decionis.approvals_tab')->getTitle());
+
+    $this->drupalLogin($this->drupalCreateUser(['view decionis decisions', 'approve decionis holds']));
+    $session = $this->assertSession();
+    $this->drupalGet('/admin/commerce/decionis/decisions');
+    $session->pageTextContains('1 action is waiting for an approver (USD 480.00).');
+    $session->linkExists('Review pending approvals');
+    $session->linkExists('Review approval');
+    $headings = array_map(static fn ($heading): string => $heading->getText(), $this->getSession()->getPage()->findAll('css', 'h2'));
+    $this->assertContains('Protection by action', $headings);
+    $this->assertContains('Decision log', $headings);
+
+    // Halted and paused are separate filters; a decision record is one row.
+    $this->drupalGet('/admin/commerce/decionis/decisions', ['query' => ['show' => 'paused']]);
+    $this->assertCount(1, $this->getSession()->getPage()->findAll('css', 'tr[id^="decision-"]'));
+    $session->elementTextContains('css', 'tr[id^="decision-"]', 'Paused for approval');
+    $this->drupalGet('/admin/commerce/decionis/decisions', ['query' => ['show' => 'halted']]);
+    $session->elementTextContains('css', 'tr[id^="decision-"]', 'Would have halted');
+    $session->elementNotExists('css', 'tr#decision-' . $held->id());
+    $this->drupalGet('/admin/commerce/decionis/decisions', ['query' => ['decision' => (string) $held->id()]]);
+    $this->assertCount(1, $this->getSession()->getPage()->findAll('css', 'tr[id^="decision-"]'));
+    $session->elementExists('css', 'tr#decision-' . $held->id());
+    $this->drupalGet('/admin/commerce/decionis/decisions', ['query' => ['target' => '17']]);
+    $session->elementExists('css', 'tr#decision-' . $held->id());
   }
 
   /**

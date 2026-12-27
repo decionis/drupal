@@ -44,7 +44,7 @@ final class PlaceTest extends DecionisCommerceTestBase {
         $this->fail('The order was placed');
       }
       catch (EntityStorageException $error) {
-        $this->assertStringContainsString('Blocked by your Decionis policy', $error->getMessage());
+        $this->assertStringContainsString('Halted by your Decionis Commerce policy', $error->getMessage());
       }
     });
 

@@ -12,29 +12,34 @@ policy decisions in Shadow and enforce one action when your workspace entitlemen
 
 ## Description
 
-**Beta availability.** Local Store X-ray, the Shadow journey and enforcement on your workspace's
-plan are available. Tuned-limit publication, billing-contact confirmation and workspace ownership
-claims are not yet available in this beta.
+**Beta availability.** Local Store X-ray, the Shadow journey, enforcement on your workspace's
+plan and publishing tuned limits to your workspace are available. Billing-contact confirmation and
+workspace ownership claims are not yet available in this beta.
 
 **Start with your store.** Store X-ray scans 30–365 days of local orders, refunds and promotions,
 with a progress page and a headline for each currency. It shows orders below the suggested margin
 floor, cumulative refunded payments over the limit, stacking, observed outside refunds and cost coverage. No account,
 HTTP request or decision-log write is needed. Refund amounts are cumulative per payment and use available payment timestamps; they do not reconstruct individual partial-refund events. Every X-ray result is labelled an unsigned estimate.
 
-**Tune limits with findings.** Per-currency suggestions come from your own history. Sparse data
-uses explicit defaults. Editing a limit updates its counts; accepted values live in Drupal
-configuration. These local limits drive the X-ray and sandbox. When connected, saving requests
-publication through the bounded Drupal handoff. Each currency shows **Published as version …**
-only after confirmation; otherwise it remains **Not yet published**. The confirmed version is used
-for subsequent live checks. Native credentials retain their decision-only scopes.
+**Tune limits with findings.** Limits have their own **Limits** tab under Settings. Per-currency
+suggestions come from your own history, and sparse data uses explicit defaults. Editing a limit
+updates its counts, and each field states the range it accepts. **Review limit changes** shows
+each change with its saved value, the new value, what the new value would have flagged in the
+last 90 days and the value in force now. The review holds those values: saving stores exactly
+what was reviewed in Drupal configuration, and **Keep editing** returns with your edits kept.
+These local limits drive the X-ray and sandbox. When connected, saving requests publication
+through the bounded Drupal handoff. Each currency shows **In force: published as version …** only
+after confirmation; otherwise it remains **Draft, not in force**. The confirmed version is used for
+subsequent live checks. Native credentials retain their decision-only scopes.
 
 **Cost coverage you can see.** Installation, updates and the repeatable recipe add an editable
 Cost field to every variation type. Map an existing cost field or use the bounded CSV import in
 the admin UI. Variation and order-line coverage remain visible; unknown or mismatched costs are
 reported as not covered.
 
-**Connect after the first insight.** One form collects business name, billing email, site URL and
-terms acceptance. Credentials use Key and a State-held site/host binding, so config imports do not
+**Connect after the first insight.** One form collects business name, the store owner's billing
+email, site URL and terms acceptance, says what is sent, and lets a large store defer the 90-day
+replay. Credentials use Key and a State-held site/host binding, so config imports do not
 disconnect the site and staging copies cannot use production approvers. The connection progress
 page runs the first replay batches before landing on Decisions; cron handles the rest. Bounded
 concurrency and source/entity/policy upserts prevent repeated replay from doubling its rows.
@@ -44,13 +49,15 @@ service contracts; an unavailable entitlement keeps enforcement disabled.
 **Shadow without waiting on the network.** Native checkout and admin-save checks record pending
 work locally and evaluate after the response or through cron. Enforce keeps its synchronous
 checkout budget and failure policy. The Decisions page shows each action's effective mode, the
-largest catch in each currency and readable reasons. Completed remote decisions may link to
+action that flagged the most value in each currency and readable reasons. Completed remote decisions may link to
 signed Dossiers; inline verification shows signature status, key and signed policy version when
 available, and offers the complete payload to download. Pending, incomplete or invalid evidence
 is never presented as verified.
 
-**Enforce this one.** Each action has a control with its 90-day count, amount involved and expected
-approval frequency. A permission-checked confirmation changes only that action, subject to the
+**Start enforcing, one action at a time.** Each action has a control with its 90-day count, amount
+involved and expected approval frequency, and the confirmation lists what will be halted, what
+waits for approval and what happens if the service cannot answer. **Return to Shadow** undoes it.
+A permission-checked confirmation changes only that action, subject to the
 server's current entitlement. Enforcement follows the workspace's plan: each enforced action is a
 governed action, the Free plan includes 50 a month, and past that Decionis answers in Shadow Mode
 and the action runs, with the reason recorded. A held refund or price change uses an exact-action, single-use
@@ -126,6 +133,19 @@ the free plan. Service availability, the Drupal provider deployment,
 policy publication, Accounts entitlements and Core/Accounts mail remain required for connected
 features. Drupal's optional digest uses its own mail setup. See the packaged README for
 installation, defaults, validation scope and current limitations.
+
+## Project images
+
+Upload these to the project's **Images** field, in this order, with the alt text and caption
+shown. The files live in `connectors/drupal/screenshots/` in the Decionis Commerce repository and
+are not part of the module package. They were captured at 2x on Drupal 11 with Commerce 3 and the
+core admin theme, using a synthetic store; retake them when these pages change.
+
+| File | Alt text | Caption |
+| ---- | -------- | ------- |
+| `decisions.png` | Decisions page: one action waiting for an approver, which actions are enforced, the connection, safe mode and plan folded into one closed section, the action that flagged the most value in USD, with the decisions it rests on and its largest item, and a Protection by action table with a Shadow or Enforce badge and a link to each action's decisions | Decisions: what is waiting for approval, what flagged the most value in each currency, a 90-day forecast for every action, and one control per action |
+| `configuration.png` | Settings page: connection with a Check connection now button, plan and safe mode, then each action's Shadow or Enforce badge with a link to change it, and what happens if Decionis Commerce cannot answer | Settings: each action's mode and the link to change it, and what happens when the service cannot answer |
+| `start-enforcing.png` | Confirmation titled "Start enforcing promotions and coupons?" with the last 90 days, the published limit in force and a list of what changes | Start enforcing one action at a time: the confirmation shows the last 90 days, the limit in force and exactly what changes |
 
 ## Requirements and licence
 

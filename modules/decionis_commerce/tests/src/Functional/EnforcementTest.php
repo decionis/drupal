@@ -48,7 +48,7 @@ final class EnforcementTest extends CommerceBrowserTestBase {
   }
 
   /**
-   * Missing entitlement disables the control, and the empty state links X-ray.
+   * Before connecting, one Connect control replaces six disabled ones.
    */
   public function testNoEntitlementAndEmptyState(): void {
     $this->drupalGet('/admin/commerce/decionis/decisions');
@@ -56,10 +56,11 @@ final class EnforcementTest extends CommerceBrowserTestBase {
     $session->pageTextContains('No decisions yet');
     $session->pageTextNotContains('drush');
     $session->linkByHrefExists('/admin/commerce/decionis/x-ray');
-    $session->pageTextContains('has not reported an enforcement entitlement');
-    $this->assertCount(6, $this->getSession()->getPage()->findAll('css', 'button[aria-disabled="true"][disabled]'));
+    $session->pageTextContains('Connect to Decionis Commerce to see your plan.');
+    $session->linkExists('Connect to start enforcing');
+    $session->linkByHrefNotExists('/admin/commerce/decionis/enforce/');
     $this->drupalGet('/admin/commerce/decionis/enforce/price_change');
-    $session->buttonExists('Enforce this one');
+    $session->buttonExists('Start enforcing');
     $session->elementExists('css', '#edit-submit[disabled]');
     $this->assertNotSame('enforce', $this->config('decionis.settings')->get('actions.price_change'));
   }
@@ -77,19 +78,19 @@ final class EnforcementTest extends CommerceBrowserTestBase {
       Decision::create(['action' => 'order_acceptance', 'source' => $source, 'checkout' => $checkout, 'mode' => 'shadow', 'verdict' => 'ESCALATE', 'effect' => 'proceeded', 'at_stake' => $amount, 'currency' => 'EUR', 'authority' => 'account', 'created' => time(), 'occurred' => time() - 86400])->save();
     }
     $this->drupalGet('/admin/commerce/decionis/enforce/order_acceptance');
-    $this->assertSession()->pageTextContains('1 of 3 flagged; EUR 650.00 at stake; 1 would need approval');
+    $this->assertSession()->pageTextContains('Of 3: 1 would have paused for approval, 2 needed review (checkout never waits, so they proceeded) (EUR 650.00 at stake).');
     $before = $this->config('decionis.settings')->get('actions');
     $this->drupalGet('/admin/commerce/decionis/enforce/price_change');
-    $this->assertSession()->pageTextContains('1 of 1 flagged; EUR 1,250.00 at stake; 0 would need approval');
-    $this->assertSession()->pageTextContains('NGN 9,000.00 at stake; 1 would need approval');
+    $this->assertSession()->pageTextContains('Of 1: 1 would have halted (EUR 1,250.00 at stake).');
+    $this->assertSession()->pageTextContains('1 would have paused for approval (NGN 9,000.00 at stake).');
     $this->assertSession()->pageTextNotContains('999,999');
     $this->assertSession()->elementExists('css', 'input[name="form_token"]');
     $this->assertSame($before, $this->config('decionis.settings')->get('actions'), 'a GET never changes an action');
     $this->assertSession()->elementExists('css', 'input[name="form_token"]')->setValue('invalid-token');
-    $this->submitForm([], 'Enforce this one');
+    $this->submitForm([], 'Start enforcing');
     $this->assertSame($before, $this->config('decionis.settings')->get('actions'), 'an invalid CSRF token cannot change a mode');
     $this->drupalGet('/admin/commerce/decionis/enforce/price_change');
-    $this->submitForm([], 'Enforce this one');
+    $this->submitForm([], 'Start enforcing');
     $this->assertSession()->pageTextContains('Price changes now uses Enforce.');
     $after = $this->config('decionis.settings')->get('actions');
     $before['price_change'] = 'enforce';
@@ -131,7 +132,7 @@ final class EnforcementTest extends CommerceBrowserTestBase {
     $this->assertSession()->pageTextContains('free 14-day enforcement trial');
     $this->assertSame([], $this->server->stats()['calls'], 'GET does not start the trial');
     $this->assertSession()->elementExists('css', 'input[name="form_token"]')->setValue('invalid-token');
-    $this->submitForm([], 'Enforce this one');
+    $this->submitForm([], 'Start enforcing');
     $this->assertSame([], $this->server->stats()['calls'], 'an invalid form token makes no request');
 
     $this->drupalLogin($this->drupalCreateUser(['view decionis decisions']));
@@ -140,7 +141,7 @@ final class EnforcementTest extends CommerceBrowserTestBase {
     $this->assertSame([], $this->server->stats()['calls']);
     $this->drupalLogin($this->adminUser);
     $this->drupalGet('/admin/commerce/decionis/enforce/price_change');
-    $this->submitForm([], 'Enforce this one');
+    $this->submitForm([], 'Start enforcing');
     $this->assertSession()->pageTextContains('Price changes now uses Enforce.');
     $settings = \Drupal::service(Settings::class);
     $this->assertSame('enforce', $settings->mode('price_change'));
@@ -151,8 +152,11 @@ final class EnforcementTest extends CommerceBrowserTestBase {
     $this->assertCount(1, $calls);
     $this->assertSame('/v1/drupal/entitlement/trial', $calls[0]['path']);
     $end = $settings->entitlement()['ends_at'];
+    // An enforced action has nothing to confirm: no button, no second call.
     $this->drupalGet('/admin/commerce/decionis/enforce/price_change');
-    $this->submitForm([], 'Enforce this one');
+    $this->assertSession()->pageTextContains('Price changes is already enforced.');
+    $this->assertSession()->buttonNotExists('Start enforcing');
+    $this->assertSession()->linkExists('Return price changes to Shadow');
     $this->assertCount(1, $this->server->stats()['calls']);
     $this->assertSame($end, $settings->entitlement()['ends_at']);
   }
@@ -169,7 +173,7 @@ final class EnforcementTest extends CommerceBrowserTestBase {
     $entitlement = \Drupal::state()->get(Settings::ENTITLEMENT);
     $entitlement['connection_id'] = \Drupal::service(Settings::class)->connectionIdentity();
     \Drupal::state()->set(Settings::ENTITLEMENT, $entitlement);
-    $this->submitForm([], 'Enforce this one');
+    $this->submitForm([], 'Start enforcing');
     $this->assertSame([], $this->server->stats()['calls']);
     $this->assertSame('shadow', \Drupal::service(Settings::class)->mode('price_change'));
   }

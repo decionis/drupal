@@ -188,7 +188,7 @@ final class Digest {
     $query->addExpression('COUNT(*)', 'count');
     $query->addExpression('SUM(COALESCE(d.at_stake, 0))', 'amount');
     $query->groupBy('d.action')->groupBy('d.currency');
-    $body = ['Your weekly Decionis Commerce Shadow review', 'These saved actions would have been stopped or required approval under your policy. Shadow allowed them to continue.'];
+    $body = ['Your weekly Decionis Commerce Shadow review', 'Under your policy, these saved actions would have been halted or paused for approval. Shadow let them proceed.'];
     $found = FALSE;
     foreach ($query->execute() as $row) {
       if (!isset(Activity::LABELS[$row->action])) {
@@ -196,10 +196,10 @@ final class Digest {
       }
       $found = TRUE;
       $body[] = sprintf('%s: %d actions; %s %s at stake.', Activity::LABELS[$row->action], $row->count, number_format((float) $row->amount, 2), $row->currency);
-      $body[] = 'Enforce this one: ' . Url::fromRoute('decionis.enforce', ['action' => $row->action], ['absolute' => TRUE])->toString();
+      $body[] = 'Start enforcing: ' . Url::fromRoute('decionis.enforce', ['action' => $row->action], ['absolute' => TRUE])->toString();
     }
     if (!$found) {
-      $body[] = 'No completed Shadow reviews of saved actions would have stopped an action in the past seven days.';
+      $body[] = 'No completed Shadow reviews of saved actions would have halted or paused an action in the past seven days.';
     }
     $body[] = 'Review your settings: ' . Url::fromRoute('decionis.settings', [], ['absolute' => TRUE])->toString();
     return $body;

@@ -11,6 +11,7 @@ use Drupal\decionis\Connect\Connector;
 use Drupal\decionis\Connect\SiteKey;
 use Drupal\decionis\Controller\ChallengeController;
 use Drupal\decionis\Controller\DashboardController;
+use Drupal\decionis\Entity\Decision;
 use Drupal\decionis\Form\EnforceForm;
 use Drupal\decionis\Form\SettingsForm;
 use Drupal\decionis\Gate\Credentials;
@@ -92,6 +93,14 @@ final class EntitlementTest extends KernelTestBase {
   }
 
   /**
+   * The Decisions page's plan line, in view or in the folded status section.
+   */
+  private function planLine(): string {
+    $status = DashboardController::create($this->container)->view()['status'];
+    return (string) ($status['plan'] ?? $status['more']['plan'])['#markup'];
+  }
+
+  /**
    * Tests that every plan on the ladder enforces once an action is chosen.
    */
   public function testEveryPlanEnforcesOnceChosen(): void {
@@ -103,11 +112,28 @@ final class EntitlementTest extends KernelTestBase {
     foreach (Settings::PLANS as $plan) {
       $this->assertSame('enforce', $this->modeAfter(['enforcement' => TRUE, 'state' => 'plan', 'plan' => $plan]), $plan);
     }
-    $notice = (string) DashboardController::create($this->container)->view()['plan']['#markup'];
-    $this->assertStringContainsString('Enterprise plan: enforcement active.', $notice);
+    $notice = $this->planLine();
+    $this->assertStringContainsString('Your Enterprise plan includes enforcement.', $notice);
     $this->modeAfter(['enforcement' => TRUE, 'state' => 'plan', 'plan' => 'free']);
-    $notice = (string) DashboardController::create($this->container)->view()['plan']['#markup'];
-    $this->assertStringContainsString('Free plan: enforcement active for 50 governed actions a month.', $notice);
+    $notice = $this->planLine();
+    $this->assertStringContainsString('Your free plan includes enforcement for 50 actions a month.', $notice);
+    // Only enforced live actions answered for this workspace count.
+    $this->installConfig(['system']);
+    $org = $this->container->get(Settings::class)->get('org_id');
+    $record = static fn (array $values) => Decision::create($values + ['action' => 'price_change', 'source' => 'live', 'mode' => 'enforce', 'verdict' => 'ALLOW', 'effect' => 'proceeded', 'org_id' => $org, 'created' => time()])->save();
+    $record(['mode' => 'shadow']);
+    $record(['source' => 'replay']);
+    $record(['org_id' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']);
+    $record(['verdict' => NULL, 'effect' => 'pending']);
+    $record(['created' => strtotime(gmdate('Y-m-01 00:00:00')) - 60]);
+    $record([]);
+    $notice = $this->planLine();
+    $this->assertStringContainsString('This site has sent 1 enforced action this month.', $notice);
+    for ($i = 0; $i < 39; $i++) {
+      $record([]);
+    }
+    $notice = $this->planLine();
+    $this->assertStringContainsString('Free plan: nearly used. This site has sent 40 of the 50', $notice);
   }
 
   /**
@@ -145,11 +171,11 @@ final class EntitlementTest extends KernelTestBase {
    */
   public function testTheDashboardShowsTheDaysLeftAndTheSubscribeLink(): void {
     $this->modeAfter(['enforcement' => TRUE, 'state' => 'trial', 'ends_at' => gmdate('c', time() + 5 * 86400 - 60), 'subscribe_url' => 'https://app.decionis.com/billing/org-1']);
-    $plan = (string) DashboardController::create($this->container)->view()['plan']['#markup'];
+    $plan = $this->planLine();
     $this->assertStringContainsString('Free enforcement trial: 5 days left.', $plan);
     $this->assertStringContainsString('href="https://app.decionis.com/billing/org-1"', $plan);
     $this->modeAfter(['enforcement' => TRUE, 'state' => 'grace', 'ends_at' => gmdate('c', time() + 30 * 86400 - 60), 'subscribe_url' => 'javascript:alert(1)']);
-    $plan = (string) DashboardController::create($this->container)->view()['plan']['#markup'];
+    $plan = $this->planLine();
     $this->assertStringContainsString('Payment grace period: 30 days left before Shadow.', $plan);
     $this->assertStringNotContainsString('javascript:', $plan, 'only an https subscribe link is shown');
   }
@@ -172,7 +198,7 @@ final class EntitlementTest extends KernelTestBase {
     $settings = $this->container->get(Settings::class);
     $this->assertTrue($settings->trialAvailable());
     $this->assertFalse($settings->enforcementAllowed());
-    $plan = (string) DashboardController::create($this->container)->view()['plan']['#markup'];
+    $plan = $this->planLine();
     $this->assertStringContainsString('starts when you choose', $plan);
     [$form, $state, $build] = $this->confirmation('price_change');
     $this->assertFalse($build['actions']['submit']['#disabled']);
@@ -298,68 +324,35 @@ final class EntitlementTest extends KernelTestBase {
   }
 
   /**
-   * An inactive settings page cannot preselect enforcement after trial start.
+   * The settings page shows modes but never changes them, whatever is posted.
    */
-  public function testInactiveSettingsSubmissionCannotActivateOtherActions(): void {
-    $this->modeAfter(['enforcement' => FALSE, 'state' => 'trial_available']);
-    $settingsForm = SettingsForm::create($this->container);
-    $settingsState = new FormState();
-    $settingsBuild = $settingsForm->buildForm([], $settingsState);
-    $this->assertTrue($settingsBuild['mode']['#disabled']);
-    $this->assertTrue($settingsBuild['actions_mode']['refund_request']['mode']['#disabled']);
-    $settingsState->setValue('mode_token', $settingsBuild['mode_token']['#default_value']);
-    $settingsState->setValue('mode', 'enforce');
-    foreach (array_keys(SettingsForm::ACTIONS) as $action) {
-      $settingsState->setValue(['actions_mode', $action, 'mode'], 'enforce');
-    }
-    [$form, $state, $build] = $this->confirmation('price_change');
-    $form->submitForm($build, $state);
-    $this->container->get('form_builder')->submitForm(SettingsForm::class, $settingsState);
-    $this->assertSame([], $settingsState->getErrors());
+  public function testSettingsSubmissionNeverChangesModes(): void {
+    $this->modeAfter(['enforcement' => TRUE, 'state' => 'paid']);
     $settings = $this->container->get(Settings::class);
-    $this->assertSame('enforce', $settings->mode('price_change'));
-    $this->assertSame('shadow', $settings->mode('refund_request'));
-
-    // A freshly built form during paid access can deliberately select more.
-    $this->modeAfter(['enforcement' => TRUE, 'state' => 'paid']);
-    $settingsState = new FormState();
-    $settingsBuild = $settingsForm->buildForm([], $settingsState);
-    $this->assertSame('shadow', $settingsBuild['mode']['#default_value']);
-    $this->assertSame('shadow', $settingsBuild['actions_mode']['refund_request']['mode']['#default_value']);
-    $this->assertSame('enforce', $settingsBuild['actions_mode']['price_change']['mode']['#default_value']);
-    $settingsState->setValue('mode_token', $settingsBuild['mode_token']['#default_value']);
-    $settingsState->setValue('mode', 'shadow');
-    $settingsState->setValue(['actions_mode', 'refund_request', 'mode'], 'enforce');
-    $settingsState->setValue(['actions_mode', 'price_change', 'mode'], 'shadow');
-    $this->container->get('form_builder')->submitForm(SettingsForm::class, $settingsState);
-    $this->assertSame([], $settingsState->getErrors());
-    $this->assertSame('enforce', $settings->mode('refund_request'));
-    $this->assertSame('shadow', $settings->mode('price_change'));
-  }
-
-  /**
-   * A settings token from a previous active connection cannot change modes.
-   */
-  public function testSettingsModesAreBoundToTheOriginalConnection(): void {
-    $this->modeAfter(['enforcement' => TRUE, 'state' => 'paid']);
     $form = $this->container->get('form_builder')->getForm(SettingsForm::class);
-    $record = $this->container->get('state')->get(Binding::STATE);
-    $record['generation'] = 'synthetic-new-settings-generation';
-    $this->container->get('keyvalue')->get('state')->set(Binding::STATE, $record);
-    $this->connector->refresh();
+    $this->assertArrayNotHasKey('mode', $form['modes']);
+    $this->assertSame('decionis-mode decionis-mode--shadow', implode(' ', $form['modes']['actions_mode']['refund_request']['mode']['badge']['#attributes']['class']));
+    $this->assertSame('decionis.enforce', $form['modes']['actions_mode']['refund_request']['mode']['change']['#url']->getRouteName());
     $config = $this->config('decionis.settings');
-    $before = $config->get('actions');
+    $before = [$config->get('mode'), $config->get('actions')];
     $state = (new FormState())->setValues([
-      'mode_token' => $form['mode_token']['#value'],
-      'mode' => 'shadow',
-      'actions_mode' => ['refund_request' => ['mode' => 'enforce']],
+      'mode' => 'enforce',
+      'actions_mode' => ['refund_request' => ['mode' => 'enforce'], 'price_change' => ['mode' => 'enforce']],
       'budget_ms' => '200',
     ]);
     $this->container->get('form_builder')->submitForm(SettingsForm::class, $state);
     $this->assertSame([], $state->getErrors());
-    $this->assertSame($before, $config->get('actions'));
-    $this->assertSame('enforce', $config->get('mode'));
+    $config = $this->config('decionis.settings');
+    $this->assertSame($before, [$config->get('mode'), $config->get('actions')]);
     $this->assertSame(200, $config->get('budget_ms'));
+    $this->assertSame('shadow', $settings->mode('refund_request'));
+
+    // An enforced action offers the way back from the same row.
+    [$confirm, $confirmState, $build] = $this->confirmation('price_change');
+    $confirm->submitForm($build, $confirmState);
+    $this->assertSame('enforce', $settings->mode('price_change'));
+    $form = $this->container->get('form_builder')->getForm(SettingsForm::class);
+    $this->assertSame('decionis.shadow', $form['modes']['actions_mode']['price_change']['mode']['change']['#url']->getRouteName());
   }
 
   /**

@@ -76,11 +76,11 @@ final class CopyNoticeTest extends BrowserTestBase {
     \Drupal::state()->set(Binding::STATE, ['org_id' => 'original-workspace', 'api_key' => 'original-key-reference', 'binding' => ['url' => 'https://original.example', 'host' => 'different-host']]);
     $this->drupalGet('/admin/commerce/decionis/approvals');
     $session->pageTextContains('Approvals from a copied, disconnected or previous connection are hidden');
-    $session->linkNotExists('Open in Presence');
+    $session->linkNotExists('Approve or refuse');
     $session->buttonNotExists('Run once');
     \Drupal::state()->set(Binding::STATE, ['org_id' => 'reconnected-workspace', 'api_key' => 'new-key-reference']);
     $this->drupalGet('/admin/commerce/decionis/approvals');
-    $session->linkNotExists('Open in Presence');
+    $session->linkNotExists('Approve or refuse');
     $session->buttonNotExists('Run once');
   }
 

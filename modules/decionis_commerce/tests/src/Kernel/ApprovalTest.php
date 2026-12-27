@@ -108,6 +108,58 @@ final class ApprovalTest extends DecionisCommerceTestBase {
   }
 
   /**
+   * A hold whose approval request failed asks again on the next check.
+   */
+  public function testFailedApprovalRequestIsAskedAgain(): void {
+    $approvals = $this->container->get(Approvals::class);
+    $this->grants->escalateFails = TRUE;
+    $hold = $this->held('1200');
+    $this->assertSame('pending', $hold->value('state'));
+    $this->assertSame('APPROVAL_UNAVAILABLE', $hold->value('reason'));
+    $this->assertSame('', $hold->value('escalation_id'));
+    $this->assertSame('pending', $approvals->refresh($hold)->value('state'), 'a second failure keeps it waiting');
+    $this->assertSame('APPROVAL_UNAVAILABLE', $hold->value('reason'));
+
+    $this->grants->escalateFails = FALSE;
+    $hold = $approvals->refresh($hold);
+    $this->assertSame('pending', $hold->value('state'));
+    $this->assertSame('', $hold->value('reason'));
+    $this->assertNotSame('', $hold->value('escalation_id'));
+    $this->assertSame('https://presence.example/approve/1', $hold->value('approval_url'));
+    $this->grants->approved = TRUE;
+    $this->assertSame('approved', $approvals->refresh($hold)->value('state'));
+  }
+
+  /**
+   * A withdrawn hold never runs, even after its approval arrived.
+   */
+  public function testWithdrawnHoldCannotRun(): void {
+    $approvals = $this->container->get(Approvals::class);
+    $gate = $this->container->get(Gate::class);
+    $pending = $this->held('1200');
+    $this->assertTrue($approvals->withdraw($pending));
+    $this->assertFalse($approvals->withdraw($pending), 'a hold is withdrawn once');
+    $pending = $this->container->get('entity_type.manager')->getStorage('decionis_hold')->load($pending->id());
+    $this->assertInstanceOf(Hold::class, $pending);
+    $this->assertSame('refused', $pending->value('state'));
+    $this->assertSame('WITHDRAWN', $pending->value('reason'));
+
+    $approved = $this->held('1100');
+    $this->grants->approved = TRUE;
+    $approved = $approvals->refresh($approved);
+    $this->assertSame('approved', $approved->value('state'));
+    $stale = clone $approved;
+    $this->assertTrue($approvals->withdraw($approved));
+    $this->assertNotSame('executed', $approvals->execute($stale, $gate), 'a copy loaded before the withdrawal cannot run');
+    $reloaded = $this->container->get('entity_type.manager')->getStorage('decionis_hold')->load($approved->id());
+    $this->assertInstanceOf(Hold::class, $reloaded);
+    $this->assertSame('', $reloaded->value('grant_token'));
+    $this->assertNotSame('executed', $approvals->execute($reloaded, $gate));
+    $this->assertSame([], $this->grants->claimed);
+    $this->assertEquals(0, $this->refunded());
+  }
+
+  /**
    * Tests that a replayed grant is refused.
    */
   public function testReplayedGrantIsRefused(): void {

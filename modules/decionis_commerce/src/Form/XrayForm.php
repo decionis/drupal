@@ -8,6 +8,9 @@ use Drupal\Core\Batch\BatchBuilder;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Url;
+use Drupal\decionis\Report\Activity;
+use Drupal\decionis\Report\Reasons;
+use Drupal\decionis\Report\Target;
 use Drupal\decionis_commerce\Report\Coverage;
 use Drupal\decionis_commerce\Report\Limits;
 use Drupal\decionis_commerce\Report\Xray;
@@ -29,10 +32,19 @@ final class XrayForm extends FormBase {
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state): array {
-    $form['intro'] = ['#markup' => '<p>' . $this->t('Store X-ray: estimate on your site, using suggested limits; nothing left this site.') . '</p>'];
-    $form['coverage'] = ['#markup' => '<p>' . $this->t('Uses recorded order prices and currently stored variation costs. Refund entries are cumulative refunded payments, not individual refund events; the window uses the available payment changed time (Commerce 3) or completion time (Commerce 2). Promotion checks use current configurations changed in the window. Outside refunds include only observations received locally; refunds your site never saw cannot be counted. These estimates are not signed evidence.') . '</p>'];
+    $form['#attached']['library'][] = 'decionis/admin';
+    $form['intro'] = ['#markup' => '<p>' . $this->t('See what your policy would have caught in your own order history: sales under your margin floor, large or repeated refunds, and stacked promotions. It runs on this site with suggested limits; nothing leaves this site and no account is needed.') . '</p>'];
     $coverage = \Drupal::service(Coverage::class)->variations();
-    $form['variation_coverage'] = ['#markup' => '<p>' . $this->t('Variations with cost: @costed of @total (@percent%).', ['@costed' => $coverage['costed'], '@total' => $coverage['total'], '@percent' => $coverage['percent']]) . '</p>'];
+    $text = $this->t('Variations with cost: @costed of @total (@percent%).', ['@costed' => $coverage['costed'], '@total' => $coverage['total'], '@percent' => $coverage['percent']]);
+    $form['variation_coverage'] = $coverage['costed'] < $coverage['total']
+      ? ['#type' => 'container', '#attributes' => ['class' => ['messages', 'messages--warning']], 'heading' => ['#markup' => '<h2 class="visually-hidden">' . $this->t('Warning message') . '</h2>'], 'text' => ['#markup' => '<p>' . $text . ' ' . $this->t('Margin can only be checked where a cost is recorded. <a href=":import">Import variation costs</a> first for a complete estimate.', [':import' => Url::fromRoute('decionis.cost_import')->toString()]) . '</p>']]
+      : ['#markup' => '<p>' . $text . '</p>'];
+    $form['coverage'] = [
+      '#type' => 'details',
+      '#title' => $this->t('How this is estimated'),
+      '#open' => FALSE,
+      'text' => ['#markup' => '<p>' . $this->t('Uses recorded order prices and currently stored variation costs. Refund entries are cumulative refunded payments, not individual refund events; the window uses the available payment changed time (Commerce 3) or completion time (Commerce 2). Promotion checks use current configurations changed in the window. Outside refunds include only observations received locally; refunds your site never saw cannot be counted. These estimates are not signed evidence.') . '</p>'],
+    ];
     $report = \Drupal::state()->get(Xray::STATE);
     if (is_array($report)) {
       $form['result'] = self::report($report);
@@ -46,7 +58,7 @@ final class XrayForm extends FormBase {
       '#required' => TRUE,
     ];
     $form['actions']['#type'] = 'actions';
-    $form['actions']['run'] = ['#type' => 'submit', '#value' => $this->t('Run Store X-ray')];
+    $form['actions']['run'] = ['#type' => 'submit', '#value' => $this->t('Run Store X-ray'), '#button_type' => 'primary'];
     $form['settings'] = ['#type' => 'link', '#title' => $this->t('Review limits and settings'), '#url' => Url::fromRoute('decionis.settings')];
     $form['#cache']['max-age'] = 0;
     return $form;
@@ -64,12 +76,15 @@ final class XrayForm extends FormBase {
     $rows = [];
     foreach ($report['currencies'] ?? [] as $currency => $line) {
       $coverage = $line['order_lines'] > 0 ? round(100 * $line['costed_lines'] / $line['order_lines'], 1) . '%' : 'No order lines';
-      $build['headline_' . $currency] = ['#markup' => '<p>' . t('@count orders sold under your margin floor, @currency @value below it, and @outside refunds were observed outside Drupal.', ['@count' => $line['orders_below'], '@currency' => $currency, '@value' => number_format($line['value_below'], 2), '@outside' => $line['outside_refunds']]) . '</p>'];
+      // No costed order line means no margin check: never report that as zero.
+      $build['headline_' . $currency] = (int) $line['order_lines'] > 0 && (int) $line['costed_lines'] === 0
+        ? ['#type' => 'container', '#attributes' => ['class' => ['messages', 'messages--warning']], 'heading' => ['#markup' => '<h2 class="visually-hidden">' . t('Warning message') . '</h2>'], 'text' => ['#markup' => '<p>' . t('@currency: margin could not be checked, because none of the @lines order lines has a recorded cost. <a href=":import">Import variation costs</a>, then run Store X-ray again.', ['@currency' => $currency, '@lines' => $line['order_lines'], ':import' => Url::fromRoute('decionis.cost_import')->toString()]) . '</p>']]
+        : ['#markup' => '<p>' . \Drupal::translation()->formatPlural((int) $line['orders_below'], '1 order sold under your margin floor, @currency @value below it, and @outside refunds were observed outside Drupal.', '@count orders sold under your margin floor, @currency @value below it, and @outside refunds were observed outside Drupal.', ['@currency' => $currency, '@value' => number_format($line['value_below'], 2), '@outside' => $line['outside_refunds']]) . ($line['costed_lines'] < $line['order_lines'] ? ' ' . t('Margin was checked on @costed of @lines order lines.', ['@costed' => $line['costed_lines'], '@lines' => $line['order_lines']]) : '') . '</p>'];
       $rows[] = [$currency, $line['orders_below'], number_format($line['value_below'], 2), $line['refunds_over'], number_format($line['refund_value'], 2), $line['stacked_promotions'], $line['outside_refunds'], $coverage . ' (' . $line['costed_lines'] . '/' . $line['order_lines'] . ')'];
     }
     $build['totals'] = [
       '#type' => 'table',
-      '#header' => [t('Currency'), t('Orders below floor'), t('Value below floor'), t('Payments over refund limit'), t('Cumulative refunded value'), t('Stacked promotions'), t('Outside refunds'), t('Order lines with cost')],
+      '#header' => [t('Currency'), t('Orders under the margin floor'), t('Margin shortfall'), t('Refunds over the approval limit'), t('Value of those refunds'), t('Stacked promotions'), t('Refunds made outside Drupal'), t('Order lines with cost')],
       '#rows' => $rows,
       '#empty' => t('No recorded history in this window.'),
     ];
@@ -77,11 +92,17 @@ final class XrayForm extends FormBase {
     foreach ($report['top'] ?? [] as $action => $currencies) {
       foreach ($currencies as $currency => $items) {
         foreach ($items as $item) {
-          $top[] = [$action, $item['id'], $currency, number_format($item['amount'], 2), number_format($item['below'], 2), $item['reason']];
+          // Names, not ids: the same labels as the decision log.
+          $type = match ((string) $action) {
+            'refund_request', 'outside_refund' => 'commerce_payment',
+            'promotion_change' => 'commerce_promotion',
+            default => 'commerce_order',
+          };
+          $top[] = [Activity::label((string) $action), Target::label($type, (string) $item['id']), $currency, number_format($item['amount'], 2), number_format($item['below'], 2), Reasons::text((string) $item['reason'])];
         }
       }
     }
-    $build['top'] = ['#type' => 'table', '#caption' => t('Top five items per action and currency'), '#header' => [t('Action'), t('Local reference'), t('Currency'), t('Value'), t('Below floor'), t('Suggested rule')], '#rows' => $top, '#empty' => t('No items were flagged by these limits.')];
+    $build['top'] = ['#type' => 'table', '#caption' => t('Top five items per action and currency'), '#header' => [t('Action'), t('Order or item'), t('Currency'), t('Value'), t('Margin shortfall'), t('Why')], '#rows' => $top, '#empty' => t('No items were flagged by these limits.')];
     return $build;
   }
 

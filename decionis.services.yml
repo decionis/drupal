@@ -55,6 +55,9 @@ services:
       $http: null
   Drupal\decionis\Report\Summary: ~
   Drupal\decionis\Report\Plan: ~
+  Drupal\decionis\Report\Health: ~
+  Drupal\decionis\Report\Versions: ~
+  Drupal\decionis\Report\Waiting: ~
   Drupal\decionis\Report\Activity: ~
   Drupal\decionis\Report\Evidence: ~
   Drupal\decionis\Report\Protection: ~

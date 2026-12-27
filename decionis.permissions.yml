@@ -7,5 +7,5 @@ view decionis decisions:
   description: 'See the decision log, Dossier links and the CSV export.'
 approve decionis holds:
   title: 'Approve held actions'
-  description: 'Open held actions in Presence and run an approved action once.'
+  description: 'Approve or refuse held actions in Decionis Commerce, and run an approved action once.'
   restrict access: true

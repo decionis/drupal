@@ -18,6 +18,7 @@ use Drupal\decionis\Gate\Gate;
 use Drupal\decionis\Gate\Holds;
 use Drupal\decionis\Gate\Settings;
 use Psr\Log\LoggerInterface;
+use Drupal\decionis\Report\Health;
 
 /**
  * The approval queue.
@@ -84,12 +85,17 @@ final class Approvals implements Holds {
       'at_stake' => $context->atStake,
       'currency' => $context->currency,
       'connection_id' => $this->settings?->connectionIdentity(),
+      'requested_by' => self::user(),
     ]);
     assert($hold instanceof Hold);
     // Only live actions escalate: a sandbox or replay hold never reaches an
     // approver or a real authority.
     $authority = $this->authority($hold);
-    if ($context->source === 'live' && $this->belongs($hold) && $authority->available()) {
+    if ($context->source === 'live' && $this->belongs($hold) && !$authority->available()) {
+      // Marked so the next page view or cron run asks for approval again.
+      $hold->set('reason', 'APPROVAL_UNAVAILABLE');
+    }
+    elseif ($context->source === 'live' && $this->belongs($hold)) {
       try {
         $escalation = $authority->escalate($intent);
         if ($this->belongs($hold)) {
@@ -109,6 +115,35 @@ final class Approvals implements Holds {
   }
 
   /**
+   * Asks about the holds still waiting on this connection, newest first.
+   *
+   * An unreachable service leaves a hold waiting: the next page view or cron
+   * run asks again.
+   *
+   * @return int
+   *   How many holds are approved and ready to run once after this check.
+   */
+  public function refreshWaiting(int $limit = 20): int {
+    $identity = $this->settings?->connectionIdentity();
+    if ($identity === NULL) {
+      return 0;
+    }
+    $storage = $this->entityTypeManager->getStorage('decionis_hold');
+    $ids = $storage->getQuery()->accessCheck(FALSE)->condition('state', 'pending')->condition('connection_id', $identity)->sort('id', 'DESC')->range(0, $limit)->execute();
+    $ready = 0;
+    foreach ($storage->loadMultiple($ids) as $hold) {
+      assert($hold instanceof Hold);
+      try {
+        $ready += $this->refresh($hold)->value('state') === 'approved' ? 1 : 0;
+      }
+      catch (\Throwable $error) {
+        $this->logger->notice('Decionis could not check approval @hold (@class); it stays waiting.', ['@hold' => $hold->id(), '@class' => get_class($error)]);
+      }
+    }
+    return $ready;
+  }
+
+  /**
    * Asks whether the approver approved, and stores the grant when so.
    */
   public function refresh(Hold $hold): Hold {
@@ -120,15 +155,22 @@ final class Approvals implements Holds {
       $this->refuse($hold, 'CONNECTION_CHANGED');
       return $hold;
     }
+    // Only a live hold whose request failed is marked APPROVAL_UNAVAILABLE:
+    // ask again rather than leave it waiting until it expires.
+    if ($hold->value('state') === 'pending' && $hold->value('escalation_id') === '' && $hold->value('reason') === 'APPROVAL_UNAVAILABLE' && !$this->expired($hold)) {
+      $hold = $this->request($hold);
+    }
     if ($hold->value('state') !== 'pending' || $hold->value('escalation_id') === '' || $this->expired($hold)) {
       return $this->expire($hold);
     }
     $intent = $this->intent($hold);
     try {
       $grant = $intent === NULL ? NULL : $this->authority($hold)->approved($hold->value('escalation_id'), $intent);
+      Health::record('approval', TRUE);
     }
     catch (\Throwable $error) {
       if ($this->belongs($hold)) {
+        Health::record('approval', FALSE);
         throw $error;
       }
       $grant = NULL;
@@ -143,6 +185,52 @@ final class Approvals implements Holds {
     elseif ($grant !== NULL) {
       $hold->set('state', 'refused')->set('reason', $grant->reasonCodes[0] ?? 'REJECTED')->save();
     }
+    return $hold;
+  }
+
+  /**
+   * Withdraws a held action before it runs.
+   *
+   * @return bool
+   *   TRUE when this call withdrew it; FALSE when it had already run, been
+   *   refused or expired.
+   */
+  public function withdraw(Hold $hold): bool {
+    $withdrawn = $this->database->update('decionis_hold')
+      ->fields(['state' => 'refused', 'reason' => 'WITHDRAWN', 'grant_token' => NULL, 'resolved_by' => self::user(), 'changed' => time()])
+      ->condition('id', $hold->id())
+      ->condition('state', ['pending', 'approved'], 'IN')
+      ->execute();
+    $this->entityTypeManager->getStorage('decionis_hold')->resetCache([$hold->id()]);
+    if ($withdrawn === 1) {
+      $this->logger->info('Decionis hold @hold was withdrawn in Drupal.', ['@hold' => $hold->id()]);
+    }
+    return $withdrawn === 1;
+  }
+
+  /**
+   * Requests approval again for a live hold whose first request failed.
+   */
+  private function request(Hold $hold): Hold {
+    $intent = $this->intent($hold);
+    $authority = $this->authority($hold);
+    if ($intent === NULL || !$authority->available()) {
+      return $hold;
+    }
+    try {
+      $escalation = $authority->escalate($intent);
+      Health::record('approval', TRUE);
+    }
+    catch (\Throwable $error) {
+      Health::record('approval', FALSE);
+      $this->logger->notice('Decionis could not request approval for @hold (@class); it asks again later.', ['@hold' => $hold->id(), '@class' => get_class($error)]);
+      return $hold;
+    }
+    if (!$this->belongs($hold)) {
+      $this->refuse($hold, 'CONNECTION_CHANGED');
+      return $hold;
+    }
+    $hold->set('escalation_id', $escalation->escalationId)->set('approval_url', $escalation->approvalUrl)->set('decision_id', $escalation->decisionId)->set('reason', NULL)->save();
     return $hold;
   }
 
@@ -224,9 +312,16 @@ final class Approvals implements Holds {
       return $this->refuse($this->reload($hold), 'FAILED');
     }
     // The action ran: record it as run whatever the receipt call does.
-    $this->reload($hold)->set('state', 'executed')->set('grant_token', NULL)->save();
+    $this->reload($hold)->set('state', 'executed')->set('grant_token', NULL)->set('resolved_by', self::user())->save();
     $this->finalize($authority, $grant, $claim, $intent, 'COMMITTED');
     return 'executed';
+  }
+
+  /**
+   * The acting local user id; 0 for cron, checkout and other system work.
+   */
+  private static function user(): int {
+    return \Drupal::hasService('current_user') ? (int) \Drupal::currentUser()->id() : 0;
   }
 
   /**

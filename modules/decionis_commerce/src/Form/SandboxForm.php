@@ -29,27 +29,29 @@ final class SandboxForm extends FormBase {
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state): array {
-    $label = 'sandbox, not production evidence · demo authority';
-    $form['intro'] = ['#markup' => '<p>' . $this->t('Synthetic store, local demo authority. Nothing real is touched; nothing leaves this site. Every scenario is rolled back. These demo signatures are not production evidence.') . '</p>'];
+    $form['#attached']['library'][] = 'decionis/admin';
+    $form['intro'] = ['#markup' => '<p>' . $this->t('Runs example refunds, price changes, promotions, stock changes and orders on a throwaway copy of a store, to show which would proceed, pause for approval or halt in Shadow and in Enforce under your limits. Nothing on your store changes, nothing leaves this site, and every example is rolled back.') . '</p>'];
     $report = \Drupal::state()->get(self::STATE);
     if (is_array($report)) {
       $rows = [];
       foreach ($report['scenarios'] as $row) {
-        $rows[] = [$row['scenario'], $row['direct']['text'], $row['shadow']['text'], $row['enforce']['text'], $label];
+        $rows[] = [$row['scenario'], $row['direct']['text'], $row['shadow']['text'], $row['enforce']['text']];
       }
-      $form['report'] = ['#type' => 'table', '#caption' => $label, '#header' => [$this->t('Scenario'), $this->t('Direct'), $this->t('Shadow'), $this->t('Enforce'), $this->t('Evidence scope')], '#rows' => $rows];
+      // Stated once, where the results start, rather than on every row.
+      $form['scope'] = ['#type' => 'container', '#attributes' => ['class' => ['messages', 'messages--warning']], 'heading' => ['#markup' => '<h2 class="visually-hidden">' . $this->t('Warning message') . '</h2>'], 'text' => ['#markup' => '<p>' . $this->t('These results come from the throwaway example store and a local demo signer, not your workspace policy. They are not evidence about your store.') . '</p>']];
       $form['summary'] = [
         '#theme' => 'item_list',
         '#items' => [
-          sprintf('Wiring: %d of %d hook points active. %s', $report['wiring']['active'], $report['wiring']['total'], $label),
-          sprintf('Exposure: %d risky actions ran directly, %d in Shadow, %d in Enforce. %s', $report['exposure']['direct'], $report['exposure']['shadow'], $report['exposure']['enforce'], $label),
-          sprintf('Evidence: %d of %d sandbox Dossiers verified with the local demo key. %s', $report['evidence']['verified'], $report['evidence']['count'], $label),
-          $report['verdict'] . '. ' . $label,
+          $report['verdict'] . '.',
+          $this->t('Store checks: @active of @total switched on.', ['@active' => $report['wiring']['active'], '@total' => $report['wiring']['total']]),
+          $this->t('Exposure: @direct risky actions ran directly, @shadow in Shadow, @enforce in Enforce.', ['@direct' => $report['exposure']['direct'], '@shadow' => $report['exposure']['shadow'], '@enforce' => $report['exposure']['enforce']]),
+          $this->t('Evidence: @verified of @count sandbox Dossiers verified with the local demo key.', ['@verified' => $report['evidence']['verified'], '@count' => $report['evidence']['count']]),
         ],
       ];
+      $form['report'] = ['#type' => 'table', '#caption' => $this->t('Each scenario run directly, in Shadow and in Enforce'), '#header' => [$this->t('Scenario'), $this->t('Direct'), $this->t('Shadow'), $this->t('Enforce')], '#rows' => $rows];
     }
     $form['actions']['#type'] = 'actions';
-    $form['actions']['run'] = ['#type' => 'submit', '#value' => $this->t('Run local sandbox')];
+    $form['actions']['run'] = ['#type' => 'submit', '#value' => $this->t('Run local sandbox'), '#button_type' => 'primary'];
     $form['#cache']['max-age'] = 0;
     return $form;
   }
@@ -58,7 +60,7 @@ final class SandboxForm extends FormBase {
    * {@inheritdoc}
    */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
-    batch_set((new BatchBuilder())->setTitle($this->t('Local sandbox'))->addOperation([self::class, 'run'])->setFinishCallback([self::class, 'finished'])->toArray());
+    batch_set((new BatchBuilder())->setTitle($this->t('Sandbox'))->addOperation([self::class, 'run'])->setFinishCallback([self::class, 'finished'])->toArray());
     $form_state->setRedirect('decionis.sandbox');
   }
 
@@ -76,7 +78,7 @@ final class SandboxForm extends FormBase {
   public static function finished(bool $success, array $results, array $operations): void {
     if ($success && isset($results['report'])) {
       \Drupal::state()->set(self::STATE, $results['report']);
-      \Drupal::messenger()->addStatus(t('Local sandbox complete: sandbox, not production evidence.'));
+      \Drupal::messenger()->addStatus(t('Sandbox complete: synthetic orders, not production evidence.'));
     }
     else {
       \Drupal::messenger()->addError(t('The local sandbox could not finish. Review the site status report.'));

@@ -46,7 +46,7 @@ final class Rollback {
       'Drupal cannot read a private payment key file. Ask the host to run these commands, using the account that runs Drupal:',
       implode(' ', array_map('escapeshellarg', ['sudo', 'install', '-d', '-m', '0700', '-o', $user, $directory])),
       implode(' ', array_map('escapeshellarg', ['sudo', 'install', '-m', '0600', '-o', $user, (string) $record['key_file'], $destination])),
-      'Then, from this Drupal site: drush decionis:gateway-rollback --key-file=' . escapeshellarg($destination),
+      'Then, from this Drupal site: vendor/bin/drush decionis:gateway-rollback --key-file=' . escapeshellarg($destination),
     ];
   }
 

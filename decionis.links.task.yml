@@ -1,0 +1,43 @@
+# One set of tabs across the module's pages, wherever their menu entries sit.
+decionis.decisions_tab:
+  title: 'Decisions'
+  route_name: decionis.decisions
+  base_route: decionis.decisions
+  weight: 0
+decionis.approvals_tab:
+  title: 'Pending approvals'
+  class: Drupal\decionis\Plugin\Menu\ApprovalsTab
+  route_name: decionis.approvals
+  base_route: decionis.decisions
+  weight: 10
+decionis.settings_tab:
+  title: 'Settings'
+  route_name: decionis.settings
+  base_route: decionis.decisions
+  weight: 30
+decionis.checklist_tab:
+  title: 'Protection checklist'
+  route_name: decionis.checklist
+  base_route: decionis.decisions
+  weight: 40
+# Tools under Settings, so each has a way back.
+decionis.settings_main_tab:
+  title: 'Settings'
+  route_name: decionis.settings
+  parent_id: decionis.settings_tab
+  weight: 0
+decionis.sandbox_tab:
+  title: 'Sandbox'
+  route_name: decionis.sandbox
+  parent_id: decionis.settings_tab
+  weight: 20
+decionis.cost_import_tab:
+  title: 'Import costs'
+  route_name: decionis.cost_import
+  parent_id: decionis.settings_tab
+  weight: 10
+decionis.gateway_preview_tab:
+  title: 'AgentSafe preview'
+  route_name: decionis.gateway_preview
+  parent_id: decionis.settings_tab
+  weight: 30

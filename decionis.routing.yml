@@ -2,7 +2,7 @@ decionis.settings:
   path: '/admin/commerce/config/decionis'
   defaults:
     _form: '\Drupal\decionis\Form\SettingsForm'
-    _title: 'Decionis Commerce'
+    _title: 'Settings'
   requirements:
     _permission: 'administer decionis'
 decionis.connect:
@@ -71,11 +71,34 @@ decionis.approvals:
     _title: 'Pending approvals'
   requirements:
     _permission: 'approve decionis holds'
+decionis.withdraw:
+  path: '/admin/commerce/decionis/approvals/{hold}/withdraw'
+  defaults:
+    _form: '\Drupal\decionis\Form\WithdrawForm'
+    _title: 'Withdraw a held action'
+  requirements:
+    _permission: 'approve decionis holds'
+    hold: '\d+'
+decionis.run_all:
+  path: '/admin/commerce/decionis/approvals/run-all'
+  defaults:
+    _form: '\Drupal\decionis\Form\RunAllForm'
+    _title: 'Run all approved actions'
+  requirements:
+    _permission: 'approve decionis holds'
 decionis.enforce:
   path: '/admin/commerce/decionis/enforce/{action}'
   defaults:
     _form: '\Drupal\decionis\Form\EnforceForm'
-    _title: 'Enforce one action'
+    _title: 'Start enforcing'
+  requirements:
+    _permission: 'administer decionis'
+    action: 'refund_request|price_change|promotion_change|order_acceptance|inventory_mutation|agent_tool'
+decionis.shadow:
+  path: '/admin/commerce/decionis/shadow/{action}'
+  defaults:
+    _form: '\Drupal\decionis\Form\ShadowForm'
+    _title: 'Return one action to Shadow'
   requirements:
     _permission: 'administer decionis'
     action: 'refund_request|price_change|promotion_change|order_acceptance|inventory_mutation|agent_tool'
@@ -90,7 +113,7 @@ decionis.report:
   path: '/admin/commerce/decionis/report/{kind}'
   defaults:
     _controller: '\Drupal\decionis\Controller\ReportController::view'
-    _title: 'Owner and agency report'
+    _title_callback: '\Drupal\decionis\Controller\ReportController::title'
   requirements:
     _permission: 'view decionis decisions'
     kind: 'xray|shadow'
@@ -105,7 +128,7 @@ decionis.sandbox:
   path: '/admin/commerce/decionis/sandbox'
   defaults:
     _form: '\Drupal\decionis_commerce\Form\SandboxForm'
-    _title: 'Local sandbox'
+    _title: 'Sandbox'
   requirements:
     _permission: 'administer decionis'
     _custom_access: '\Drupal\decionis\Controller\ToolAccess::commerce'
@@ -113,7 +136,7 @@ decionis.cost_import:
   path: '/admin/commerce/decionis/cost-import'
   defaults:
     _form: '\Drupal\decionis_commerce\Form\CostImportForm'
-    _title: 'Import variation costs'
+    _title: 'Import costs'
   requirements:
     _permission: 'administer decionis'
     _custom_access: '\Drupal\decionis\Controller\ToolAccess::commerce'
@@ -121,10 +144,10 @@ decionis.gateway_preview:
   path: '/admin/commerce/decionis/gateway-preview'
   defaults:
     _form: '\Drupal\decionis_commerce\Form\GatewayPreviewForm'
-    _title: 'AgentSafe dry-run preview'
+    _title: 'AgentSafe preview'
   requirements:
     _permission: 'administer decionis'
-    _custom_access: '\Drupal\decionis\Controller\ToolAccess::commerce'
+    _custom_access: '\Drupal\decionis\Controller\ToolAccess::fincra'
 decionis.disconnect:
   path: '/admin/commerce/config/decionis/disconnect'
   defaults:

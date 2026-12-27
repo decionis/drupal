@@ -6,6 +6,8 @@ namespace Drupal\decionis\Gate;
 
 use Drupal\Core\KeyValueStore\KeyValueFactoryInterface;
 use Drupal\Core\State\StateInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\decionis\Report\Wording;
 
 /**
  * Decionis Commerce safe mode, as the workspace status last stated it.
@@ -120,16 +122,35 @@ final class SafeMode {
 
   /**
    * One line for the admin pages: the posture, why, and when it was read.
+   *
+   * @param bool $labelled
+   *   FALSE where a heading already says "Safe mode".
    */
-  public function describe(): string {
+  public function describe(bool $labelled = TRUE): string {
     $rule = $this->rule();
-    $text = match ($rule['posture'] ?? NULL) {
-      'halt' => sprintf('Safe mode: Halt. Every governed action is refused until the owner clears it in Decionis Commerce. Reason: %s. Set at %s.', $rule['reason'], $rule['set_at']),
-      'shadow' => sprintf('Safe mode: Shadow. Verdicts are recorded and nothing is blocked; refunds still fail closed when no decision can be had. Reason: %s. Set at %s.', $rule['reason'], $rule['set_at']),
-      default => 'Safe mode: off.',
-    };
     $checked = $this->checkedAt();
-    return $text . ($checked === NULL ? ' Not checked yet.' : ' Last checked ' . gmdate('Y-m-d H:i', $checked) . ' UTC.');
+    // Nothing read yet is not the same as off: say so instead of guessing.
+    if ($checked === NULL && $rule === NULL) {
+      $text = (string) new TranslatableMarkup('Unknown. Not read yet; cron reads it with the plan.');
+    }
+    else {
+      // The reason and time are put in after translation: plain text, which
+      // callers escape once.
+      $text = str_replace(['@reason', '@set'], [(string) ($rule['reason'] ?? ''), (string) ($rule['set_at'] ?? '')], (string) match ($rule['posture'] ?? NULL) {
+        'halt' => new TranslatableMarkup('Halt. Every action Decionis Commerce checks is halted until the owner clears it in Decionis Commerce. Reason: @reason. Set at @set.'),
+        'shadow' => new TranslatableMarkup('Shadow. Outcomes are recorded and nothing is halted; refunds are still held when no decision can be had. Reason: @reason. Set at @set.'),
+        default => new TranslatableMarkup('Off.'),
+      });
+      $text .= ' ' . ($checked === NULL ? new TranslatableMarkup('Not checked yet.') : str_replace('@when', Wording::when($checked), (string) new TranslatableMarkup('Last checked @when.')));
+    }
+    return $labelled ? str_replace('@text', $text, (string) new TranslatableMarkup('Safe mode: @text')) : $text;
+  }
+
+  /**
+   * TRUE when safe mode is set (Halt or Shadow) for this connection.
+   */
+  public function active(): bool {
+    return in_array($this->rule()['posture'] ?? NULL, ['halt', 'shadow'], TRUE);
   }
 
   /**

@@ -204,6 +204,25 @@ final class PolicyPublicationTest extends DecionisCommerceTestBase {
   }
 
   /**
+   * Only a confirmed publication on the current pin is shown as the live rule.
+   */
+  public function testOnlyConfirmedLimitsAreShownAsLive(): void {
+    $this->assertNull($this->policy->rule('refund_request'), 'saved but unpublished limits are a draft');
+    $this->assertSame('published', $this->policy->publish($this->limits, $this->identity)['status']);
+    $this->assertSame($this->api->version, $this->policy->published()['version']);
+    $refunds = $this->policy->rule('refund_request');
+    $this->assertCount(2, $refunds);
+    $this->assertStringStartsWith('Refund amount needing approval: NGN', $refunds[0]);
+    $this->assertStringStartsWith('Repeated refunds needing approval: ', $refunds[1]);
+    $orders = $this->policy->rule('order_acceptance');
+    $this->assertCount(1, $orders);
+    $this->assertMatchesRegularExpression('/^Order margin floor: [0-9.]+%$/', $orders[0]);
+    $this->assertSame([], $this->policy->rule('price_change'), 'no published limit governs price changes');
+    $this->config('decionis.settings')->set('policy_version', 'another-pinned-version')->save();
+    $this->assertNull($this->policy->rule('refund_request'), 'a different pin is not this publication');
+  }
+
+  /**
    * A reviewed current version can reconcile another site's policy publication.
    */
   public function testSupersededReceiptCanBeReconciled(): void {

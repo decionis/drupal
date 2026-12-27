@@ -93,3 +93,19 @@ function decionis_update_10002(): string {
 function decionis_update_10003(): string {
   return ConnectionMigration::run();
 }
+
+/**
+ * Records who asked for a held action, and who withdrew or ran it.
+ */
+function decionis_update_10004(): string {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  $definitions = \Drupal::service('entity_field.manager')->getFieldStorageDefinitions('decionis_hold');
+  $installed = [];
+  foreach (['requested_by', 'resolved_by'] as $name) {
+    if ($manager->getFieldStorageDefinition($name, 'decionis_hold') === NULL && isset($definitions[$name])) {
+      $manager->installFieldStorageDefinition($name, 'decionis_hold', 'decionis', $definitions[$name]);
+      $installed[] = $name;
+    }
+  }
+  return $installed === [] ? 'The approval queue already records who asked and who acted.' : 'The approval queue now records who asked for each held action and who withdrew or ran it.';
+}

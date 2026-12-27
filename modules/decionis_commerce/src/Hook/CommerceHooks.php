@@ -17,8 +17,11 @@ use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Drupal\Core\Url;
 use Drupal\decionis\Gate\Gate;
 use Drupal\decionis\Gate\Background;
+use Drupal\decionis\Report\Activity;
+use Drupal\decionis\Report\Reasons;
 use Drupal\decionis\Report\Severity;
 use Drupal\decionis_commerce\Guard\Orders;
 use Drupal\decionis_commerce\Guard\Refunds;
@@ -89,7 +92,7 @@ final class CommerceHooks {
   public function mail(string $key, array &$message, array $params): void {
     if ($key === 'gateway_watchdog') {
       $message['subject'] = (string) $this->t('AgentSafe payment gateway unavailable');
-      $message['body'][] = (string) $this->t('AgentSafe holds the payment key and is unavailable or uses an earlier site connection. Check its service and connection, or run drush decionis:gateway-rollback. The key remains protected until explicit rollback.');
+      $message['body'][] = (string) $this->t('AgentSafe holds the payment key and is unavailable or uses an earlier site connection. Check its service and connection, or run vendor/bin/drush decionis:gateway-rollback. The key remains protected until explicit rollback.');
     }
   }
 
@@ -217,10 +220,17 @@ final class CommerceHooks {
    */
   private function costField(array &$form): void {
     $options = ['' => (string) $this->t('None: margin rules report "not covered"')];
-    foreach (\Drupal::service('entity_field.manager')->getFieldStorageDefinitions('commerce_product_variation') as $name => $storage) {
+    $fields = \Drupal::service('entity_field.manager');
+    $labels = [];
+    foreach (array_keys(\Drupal::service('entity_type.bundle.info')->getBundleInfo('commerce_product_variation')) as $bundle) {
+      foreach ($fields->getFieldDefinitions('commerce_product_variation', $bundle) as $name => $definition) {
+        $labels[$name] ??= (string) $definition->getLabel();
+      }
+    }
+    foreach ($fields->getFieldStorageDefinitions('commerce_product_variation') as $name => $storage) {
       // A configurable number or price field; never the sale price itself.
       if (!$storage->isBaseField() && in_array($storage->getType(), self::COST_TYPES, TRUE)) {
-        $options[$name] = $storage->getLabel() . ' (' . $name . ')';
+        $options[$name] = ($labels[$name] ?? $name) . ' (' . $name . ')';
       }
     }
     $form['cost'] = [
@@ -232,7 +242,7 @@ final class CommerceHooks {
         '#title' => $this->t('Variation field holding the unit cost'),
         '#options' => $options,
         '#config_target' => 'decionis_commerce.settings:cost_field',
-        '#description' => $this->t('Margin rules need a cost base. Map the field your store keeps cost in, or fill the cost field the recipe adds with <code>drush decionis:cost-import costs.csv</code>.'),
+        '#description' => $this->t('Margin rules need a cost base. Map the field your store keeps cost in, or fill the cost field the recipe adds on the <a href=":import">Import costs</a> page or with <code>vendor/bin/drush decionis:cost-import costs.csv</code>.', [':import' => Url::fromRoute('decionis.cost_import')->toString()]),
       ],
     ];
   }
@@ -253,13 +263,20 @@ final class CommerceHooks {
     }
     self::$gated[(string) $payment->id()] = TRUE;
     if (!$outcome->proceeds()) {
-      $formState->setErrorByName('payment][amount', $outcome->message(FALSE));
+      $message = t('Refund of @amount: @message', ['@amount' => Activity::money((float) $amount['number'], (string) ($amount['currency_code'] ?? '')), '@message' => $outcome->message(FALSE)]);
+      // Staff who can approve get a link to where the refund now waits.
+      $approvals = Url::fromRoute('decionis.approvals');
+      if ($outcome->effect === 'held' && $approvals->access()) {
+        $message = t('@message <a href=":approvals">Open Pending approvals</a>.', ['@message' => $message, ':approvals' => $approvals->toString()]);
+      }
+      // On the form, not the amount: the amount is not what is wrong.
+      $formState->setError($form, $message);
     }
     elseif ($outcome->mode === 'shadow' && in_array($outcome->verdict?->value, ['BLOCK', 'ESCALATE'], TRUE)) {
-      \Drupal::messenger()->addWarning(t('Shadow Mode: Decionis would have @verdict this refund (@reasons). It ran.', [
-        '@verdict' => $outcome->verdict?->value === 'BLOCK' ? 'blocked' : 'held',
-        '@reasons' => implode(', ', $outcome->reasons) ?: 'policy',
-      ]));
+      $reason = Reasons::join($outcome->reasons, FALSE);
+      \Drupal::messenger()->addWarning($outcome->verdict?->value === 'BLOCK'
+        ? t('Shadow Mode: Decionis Commerce would have halted this refund. @reason It ran.', ['@reason' => $reason])
+        : t('Shadow Mode: Decionis Commerce would have paused this refund for approval. @reason It ran.', ['@reason' => $reason]));
     }
   }
 
@@ -355,14 +372,14 @@ final class CommerceHooks {
       'title' => 'Decionis Commerce hook points',
       'value' => $inactive === [] ? 'All active' : 'Not checking: ' . implode(', ', $inactive),
       'severity' => $inactive === [] ? Severity::ok() : Severity::error(),
-      'description' => $inactive === [] ? '' : 'These actions run unchecked. Rebuild the caches (drush cr), then run drush decionis:sandbox --authority=local.',
+      'description' => $inactive === [] ? '' : 'These actions run unchecked. Rebuild the caches (vendor/bin/drush cr), then run vendor/bin/drush decionis:sandbox --authority=local.',
     ];
     if ($wiring['overrides'] !== []) {
       $requirements['decionis_commerce_overrides'] = [
         'title' => 'Decionis Commerce coverage',
         'value' => implode('; ', $wiring['overrides']),
         'severity' => Severity::warning(),
-        'description' => 'Custom code here could bypass the checks. Run drush decionis:sandbox --authority=local to see what it reports.',
+        'description' => 'Custom code here could bypass the checks. Run vendor/bin/drush decionis:sandbox --authority=local to see what it reports.',
       ];
     }
     $coverage = \Drupal::service(Coverage::class)->totals();

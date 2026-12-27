@@ -5,3 +5,16 @@ decionis_commerce.xray:
     _title: 'Store X-ray'
   requirements:
     _permission: 'administer decionis'
+decionis_commerce.cost_template:
+  path: '/admin/commerce/decionis/cost-import/template.csv'
+  defaults:
+    _controller: '\Drupal\decionis_commerce\Controller\CostTemplate::download'
+  requirements:
+    _permission: 'administer decionis'
+decionis_commerce.limits:
+  path: '/admin/commerce/config/decionis/limits'
+  defaults:
+    _form: '\Drupal\decionis_commerce\Form\LimitsPageForm'
+    _title: 'Limits'
+  requirements:
+    _permission: 'administer decionis'

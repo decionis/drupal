@@ -145,7 +145,7 @@ final class StoreTest extends CommerceBrowserTestBase {
   public function testTheRefundFormHoldsAnEscalatedRefund(): void {
     $payment = $this->payment($this->order('1500', '100'));
     $this->refund($payment, '1200');
-    $this->assertSession()->pageTextContains('This action needs approval before it can run.');
+    $this->assertSession()->pageTextContains('This action is paused for approval and has not run.');
     $this->assertSession()->pageTextNotContains('Payment refunded.');
     $this->assertEquals(0, (float) $this->refunded($payment), 'no money moved');
     $this->assertSame(['refund_form enforce held'], $this->decisions());
@@ -200,7 +200,7 @@ final class StoreTest extends CommerceBrowserTestBase {
     $this->assertSession()->statusCodeEquals(200);
     $this->submitForm([], 'Confirm');
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->pageTextContains('Blocked by your Decionis policy');
+    $this->assertSession()->pageTextContains('Halted by your Decionis Commerce policy');
     $this->assertSame('draft', $this->state($order));
     $this->assertSame(['order_place enforce blocked'], $this->decisions());
   }

@@ -54,6 +54,29 @@ final class NotificationsTest extends KernelTestBase {
   }
 
   /**
+   * The pin offers versions that signed decisions for this workspace.
+   */
+  public function testThePinListsVersionsThatAnsweredThisWorkspace(): void {
+    $org = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+    foreach ([['v7', $org, 'dsr_a', 100], ['v8', $org, 'dsr_b', 200], ['foreign', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'dsr_c', 300], ['unsigned', $org, NULL, 400]] as [$version, $workspace, $dossier, $created]) {
+      Decision::create(['action' => 'price_change', 'source' => 'live', 'mode' => 'shadow', 'verdict' => 'ALLOW', 'effect' => 'proceeded', 'policy_version' => $version, 'org_id' => $workspace, 'dossier_id' => $dossier, 'created' => $created])->save();
+    }
+    $this->config('decionis.settings')->set('policy_version', 'typed-v9')->save();
+    $this->container->get('current_user')->setAccount($this->admin);
+    $form = $this->container->get('form_builder')->getForm(SettingsForm::class);
+    $options = array_keys($form['advanced']['policy_choice']['#options']);
+    $this->assertSame(['', 'v8', 'v7', 'typed-v9', '_other'], $options);
+    $this->assertSame('typed-v9', $form['advanced']['policy_choice']['#default_value']);
+    $state = (new FormState())->setValues(['policy_choice' => 'v7']);
+    $this->container->get('form_builder')->submitForm(SettingsForm::class, $state);
+    $this->assertSame([], $state->getErrors());
+    $this->assertSame('v7', $this->config('decionis.settings')->get('policy_version'));
+    $state = (new FormState())->setValues(['policy_choice' => '_other', 'policy_version' => ' ']);
+    $this->container->get('form_builder')->submitForm(SettingsForm::class, $state);
+    $this->assertArrayHasKey('policy_version', $state->getErrors());
+  }
+
+  /**
    * A completed Shadow record contains only bounded local report fields.
    */
   private function entry(int $confirmed = 1): Decision {
@@ -107,11 +130,12 @@ final class NotificationsTest extends KernelTestBase {
     $id = (int) $this->admin->id();
     $this->config('decionis.settings')->clear('budget_ms')->clear('digest')->save();
     $form = $forms->getForm(SettingsForm::class);
-    $this->assertArrayNotHasKey('replay_concurrency', $form);
-    $this->assertSame(120, $form['budget_ms']['#default_value']);
+    $this->assertArrayNotHasKey('replay_concurrency', $form['advanced']);
+    $this->assertSame(120, $form['advanced']['budget_ms']['#default_value']);
     $this->assertSame([], $form['digest']['recipients']['#default_value']);
     $state = (new FormState())->setValues([
       'budget_ms' => '275',
+      'policy_choice' => '_other',
       'policy_version' => '  ' . str_repeat('a', 123) . '  ',
       'actions_mode' => [
         'order_acceptance' => ['failure' => 'closed'],
@@ -172,7 +196,7 @@ final class NotificationsTest extends KernelTestBase {
     $this->assertCount(1, $mail);
     $this->assertSame('reviewer@example.com', $mail[0]['to']);
     $this->assertStringContainsString('96.00 EUR', $mail[0]['body']);
-    $this->assertStringContainsString('Enforce this one:', $mail[0]['body']);
+    $this->assertStringContainsString('Start enforcing:', $mail[0]['body']);
     $this->assertStringNotContainsString('synthetic-hash-only', $mail[0]['body']);
     $this->assertStringNotContainsString('reviewer@example.com', $mail[0]['body']);
     $this->assertStringNotContainsString('SKU-2', $mail[0]['body']);

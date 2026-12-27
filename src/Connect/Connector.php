@@ -15,6 +15,7 @@ use Drupal\Core\State\StateInterface;
 use Drupal\decionis\Gate\Credentials;
 use Drupal\decionis\Gate\SafeMode;
 use Drupal\decionis\Gate\Settings;
+use Drupal\decionis\Report\Health;
 use GuzzleHttp\Psr7\HttpFactory;
 use Psr\Http\Client\ClientInterface;
 
@@ -61,6 +62,7 @@ final class Connector {
       $this->clearLocal();
     }
     $this->state->delete(Settings::ENTITLEMENT);
+    $this->state->delete(Health::FAILED);
     // Protect the signing key while connect is pending, including email-code
     // confirmation after a database has been copied to another host.
     ($this->binding ?? \Drupal::service(Binding::class))->bind($siteUrl);
@@ -145,6 +147,7 @@ final class Connector {
     $this->configFactory->getEditable('decionis.settings')->clear('org_id')->save();
     $this->state->delete(self::STATE);
     $this->state->delete(Settings::ENTITLEMENT);
+    $this->state->delete(Health::FAILED);
     ($this->safeMode ?? \Drupal::service(SafeMode::class))->forget();
   }
 

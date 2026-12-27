@@ -50,7 +50,8 @@ final class LimitsTest extends UnitTestCase {
     $this->assertSame(150000.0, $empty['NGN']['refund_limit']);
     $this->assertSame(500.0, $empty['EUR']['refund_limit']);
     $this->assertSame(0.0, $empty['JPY']['refund_limit']);
-    $this->assertStringContainsString('Fewer than 20 observations', $empty['NGN']['findings']['refund_limit']);
+    $this->assertStringStartsWith('No refunded payments in the last 90 days yet, so this is the starting limit.', $empty['NGN']['findings']['refund_limit']);
+    $this->assertStringNotContainsString('0 of 0', $empty['NGN']['findings']['margin_floor']);
     $single = Limits::draft(['EUR' => ['refunds' => [15], 'margins' => [4]]]);
     $this->assertSame(['EUR'], array_keys($single));
     $this->assertSame(4.0, $single['EUR']['margin_floor'], 'even a fallback never exceeds the observed median');

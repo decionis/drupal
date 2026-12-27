@@ -14,11 +14,14 @@ final class Activity {
 
   public const REPLAY_CAVEAT = 'Historical refund replay counts cumulative refunded payments. Each amount is the total refunded on one payment, with an approximate payment timestamp: last changed in Commerce 3, completed in Commerce 2. It cannot establish whether an individual refund exceeded a limit. Outside webhook entries count the refund deltas observed on this site.';
 
+  /**
+   * One label and one order for each action, on every page and report.
+   */
   public const LABELS = [
-    'order_acceptance' => 'Orders',
+    'order_acceptance' => 'Orders (checkout)',
     'price_change' => 'Price changes',
-    'promotion_change' => 'Promotions',
-    'inventory_mutation' => 'Stock',
+    'promotion_change' => 'Promotions and coupons',
+    'inventory_mutation' => 'Stock changes',
     'refund_request' => 'Refunds',
     'agent_tool' => 'Agent tool calls',
   ];
@@ -78,19 +81,26 @@ final class Activity {
       $result['reviewed']++;
       $currency = (string) $row['currency'];
       $action = (string) $row['action'];
-      $line = $result['by_action'][$action][$currency] ?? ['count' => 0, 'covered' => 0.0, 'flagged' => 0, 'value' => 0.0, 'approvals' => 0];
+      $line = $result['by_action'][$action][$currency] ?? ['count' => 0, 'covered' => 0.0, 'flagged' => 0, 'value' => 0.0, 'approvals' => 0, 'reviews' => 0, 'halted_real' => 0, 'paused_real' => 0];
       $line['count']++;
       $line['covered'] += (float) $row['at_stake'];
       $needsApproval = in_array($row['verdict'], ['HOLD', 'ESCALATE'], TRUE);
-      // Checkout does not hold a shopper for approval. A historical replay
-      // cannot establish whether the original order came through checkout.
-      $passesCheckout = $needsApproval && (!empty($row['checkout']) || ($action === 'order_acceptance' && ($row['checkout'] === NULL || $row['source'] === 'replay')));
+      $passesCheckout = $needsApproval && self::checkout($action, $row['checkout'], $row['source']);
+      // Counted apart: checkout went through, so nothing was stopped.
+      $line['reviews'] += $passesCheckout ? 1 : 0;
       if (in_array($row['verdict'], ['HOLD', 'BLOCK', 'ESCALATE'], TRUE) && !$passesCheckout) {
         $line['flagged']++;
         $line['value'] += (float) $row['at_stake'];
         $line['approvals'] += $needsApproval ? 1 : 0;
+        // What enforcement actually stopped, as opposed to "would have".
+        $line['halted_real'] += $row['effect'] === 'blocked' ? 1 : 0;
+        $line['paused_real'] += $row['effect'] === 'held' ? 1 : 0;
         $codes = json_decode((string) $row['reasons'], TRUE);
         $row['reasons'] = is_array($codes) ? array_values(array_filter($codes, 'is_string')) : [];
+        // The biggest single item of this action, shown beside its total.
+        if (!isset($line['largest']) || (float) $row['at_stake'] > (float) $line['largest']['at_stake']) {
+          $line['largest'] = $row;
+        }
         $result['top'][$currency][] = $row;
         usort($result['top'][$currency], static fn (array $a, array $b): int => ((float) $b['at_stake'] <=> (float) $a['at_stake']) ?: ((int) $b['id'] <=> (int) $a['id']));
         $result['top'][$currency] = array_slice($result['top'][$currency], 0, 5);
@@ -102,10 +112,30 @@ final class Activity {
   }
 
   /**
+   * TRUE when a recorded action went through checkout, which never waits.
+   *
+   * A historical replay cannot establish whether the original order came
+   * through checkout, so a replayed or unmarked order counts as one.
+   */
+  public static function checkout(string $action, mixed $checkout, string $source): bool {
+    return !empty($checkout) || ($action === 'order_acceptance' && ($checkout === NULL || $checkout === '' || $source === 'replay'));
+  }
+
+  /**
    * Formats value without ever converting or comparing different currencies.
    */
   public static function money(float $amount, string $currency): string {
     return trim($currency . ' ' . number_format($amount, 2));
+  }
+
+  /**
+   * The value at stake, or a dash where money does not measure the action.
+   *
+   * A stock change risks units, not an amount: "USD 0.00 at stake" would
+   * read as harmless.
+   */
+  public static function stake(float $amount, string $currency, string $action): string {
+    return $action === 'inventory_mutation' && $amount == 0.0 ? '—' : self::money($amount, $currency);
   }
 
   /**

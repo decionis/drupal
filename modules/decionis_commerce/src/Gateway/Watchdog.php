@@ -53,7 +53,7 @@ final class Watchdog {
       return;
     }
     if (($previous['ready'] ?? NULL) !== FALSE) {
-      $this->loggerFactory->get('decionis')->critical('AgentSafe is unavailable or uses an earlier site connection while it holds the payment key. Check its service or run drush decionis:gateway-rollback.');
+      $this->loggerFactory->get('decionis')->critical('AgentSafe is unavailable or uses an earlier site connection while it holds the payment key. Check its service or run vendor/bin/drush decionis:gateway-rollback.');
     }
     // Retry unsuccessful deliveries at most once every five minutes. A
     // successful recipient is never mailed again during the same outage.
@@ -101,7 +101,7 @@ final class Watchdog {
         'title' => $this->t('AgentSafe payment gateway'),
         'value' => $changed ? $this->t('Critical: AgentSafe uses an earlier site connection') : ($ready === TRUE ? $this->t('Ready at the last cron check') : ($ready === FALSE ? $this->t('Critical: AgentSafe is unavailable') : $this->t('Awaiting the first cron health check'))),
         'severity' => $ready === TRUE ? Severity::ok() : ($ready === FALSE ? Severity::error() : Severity::warning()),
-        'description' => $ready === FALSE ? $this->t('AgentSafe holds the payment key and checkout may fail. Restart its service or run drush decionis:gateway-rollback to return the key through a private Key file provider.') : $this->t('Drupal cron checks the local AgentSafe readiness endpoint. No payment or policy request is sent.'),
+        'description' => $ready === FALSE ? $this->t('AgentSafe holds the payment key and checkout may fail. Restart its service or run vendor/bin/drush decionis:gateway-rollback to return the key through a private Key file provider.') : $this->t('Drupal cron checks the local AgentSafe readiness endpoint. No payment or policy request is sent.'),
       ],
     ];
   }

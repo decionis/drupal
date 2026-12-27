@@ -50,6 +50,11 @@ final class FakeGrants implements Grants {
   public bool $receiptsFail = FALSE;
 
   /**
+   * TRUE makes the approval request fail, as an unreachable authority would.
+   */
+  public bool $escalateFails = FALSE;
+
+  /**
    * Simulates a connection change while a remote claim is in flight.
    */
   public ?\Closure $duringClaim = NULL;
@@ -65,6 +70,9 @@ final class FakeGrants implements Grants {
    * {@inheritdoc}
    */
   public function escalate(Intent $intent): Grant {
+    if ($this->escalateFails) {
+      throw new \RuntimeException('Synthetic approval request failure.');
+    }
     return Grant::fromResponse([
       'decision_id' => 'decision-1',
       'status' => 'ESCALATE',

@@ -8,6 +8,7 @@ use Drupal\Core\Form\ConfirmFormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Url;
 use Drupal\decionis\Connect\Connector;
+use Drupal\decionis\Gate\Holds;
 use Drupal\decionis\Gate\Settings;
 use Drupal\decionis\Report\Activity;
 use Drupal\decionis\Report\Enforcement;
@@ -35,7 +36,7 @@ final class EnforceForm extends ConfirmFormBase {
    * {@inheritdoc}
    */
   public function getQuestion(): mixed {
-    return $this->t('Enforce @action?', ['@action' => Activity::LABELS[$this->action] ?? $this->action]);
+    return $this->t('Start enforcing @action?', ['@action' => mb_strtolower(Activity::LABELS[$this->action] ?? $this->action)]);
   }
 
   /**
@@ -49,27 +50,57 @@ final class EnforceForm extends ConfirmFormBase {
    * {@inheritdoc}
    */
   public function getConfirmText(): mixed {
-    return $this->t('Enforce this one');
+    return $this->t('Start enforcing');
   }
 
   /**
    * {@inheritdoc}
    */
   public function getDescription(): mixed {
-    return $this->t('The connected workspace policy will apply to future actions of this kind. The prediction uses completed decisions in the last 90 days; it is an estimate, not a guarantee. An action needing approval is blocked when no approval path is configured. Other actions keep their current mode.');
+    return $this->t('From now on, your workspace policy decides each of these actions before it runs.');
   }
 
   /**
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state, string $action = ''): array {
+    $form['#attached']['library'][] = 'decionis/admin';
     if (!isset(Activity::LABELS[$action])) {
       throw new NotFoundHttpException();
     }
     $this->action = $action;
+    /** @var \Drupal\decionis\Gate\Settings $current */
+    $current = \Drupal::service(Settings::class);
+    if ($current->mode($action) === 'enforce') {
+      // Nothing to confirm: say so, and offer the way back instead.
+      return [
+        '#attached' => ['library' => ['decionis/admin']],
+        '#cache' => ['max-age' => 0],
+        'already' => ['#markup' => '<p>' . $this->t('@action is already enforced.', ['@action' => Activity::LABELS[$action]]) . '</p>'],
+        'links' => [
+          '#theme' => 'item_list',
+          '#attributes' => ['class' => ['decionis-links']],
+          '#items' => [
+            ['#type' => 'link', '#title' => $this->t('Return @action to Shadow', ['@action' => mb_strtolower(Activity::LABELS[$action])]), '#url' => Url::fromRoute('decionis.shadow', ['action' => $action])],
+            ['#type' => 'link', '#title' => $this->t('Back to Decisions'), '#url' => Url::fromRoute('decionis.decisions')],
+          ],
+        ],
+      ];
+    }
     $form = parent::buildForm($form, $form_state);
     $activity = \Drupal::service(Activity::class)->window(time() - 90 * 86400);
-    $form['impact'] = ['#type' => 'item', '#title' => $this->t('Predicted impact'), '#plain_text' => Enforcement::impact($activity['by_action'][$action] ?? [])];
+    $form['impact'] = ['#type' => 'item', '#title' => $this->t('Last 90 days'), '#plain_text' => Enforcement::impact($activity['by_action'][$action] ?? [], $action), '#description' => $this->t('From completed decisions under the current policy: an estimate, not a guarantee.')];
+    // The rule being enforced, as far as this site published it.
+    $rule = \Drupal::moduleHandler()->moduleExists('decionis_commerce') ? \Drupal::service('Drupal\decionis_commerce\Policy')->rule($action) : NULL;
+    $settingsUrl = Url::fromRoute(\Drupal::moduleHandler()->moduleExists('decionis_commerce') ? 'decionis_commerce.limits' : 'decionis.settings')->toString();
+    $form['rule'] = match (TRUE) {
+      $rule === NULL => ['#type' => 'item', '#title' => $this->t('Limits in force'), '#markup' => $this->t('None published from this site: the workspace policy in Decionis Commerce decides. <a href=":settings">Review and publish your limits</a>.', [':settings' => $settingsUrl])],
+      $rule === [] => ['#type' => 'item', '#title' => $this->t('Limits in force'), '#markup' => $this->t('No limit from this site applies to this action: the workspace policy’s own rules decide.')],
+      default => ['#type' => 'item', '#title' => $this->t('Limits in force'), 'list' => ['#theme' => 'item_list', '#items' => $rule], 'link' => ['#markup' => '<p>' . $this->t('<a href=":settings">Change limits</a>.', [':settings' => $settingsUrl]) . '</p>']],
+    };
+    // A heading of its own level under the page title, not the list's h3.
+    $form['changes_heading'] = ['#type' => 'html_tag', '#tag' => 'h2', '#value' => $this->t('What changes')];
+    $form['changes'] = ['#theme' => 'item_list', '#items' => $this->changes($action)];
     if ($action === 'refund_request' && $activity['has_replay']) {
       $form['refund_basis'] = ['#type' => 'item', '#title' => $this->t('Historical refund basis'), '#plain_text' => Activity::REPLAY_CAVEAT];
     }
@@ -86,7 +117,7 @@ final class EnforceForm extends ConfirmFormBase {
     // form state during a GET. The normal form token still protects the POST.
     $form['connection'] = ['#type' => 'hidden', '#default_value' => \Drupal::csrfToken()->get($this->scope($form_state))];
     if ($settings->trialAvailable()) {
-      $form['trial'] = ['#markup' => '<p>' . $this->t('Confirming starts your workspace’s free 14-day enforcement trial and enables this action. Other actions stay in Shadow until you choose them.') . '</p>'];
+      $form['trial'] = ['#markup' => '<p>' . $this->t('Confirming starts your workspace’s free 14-day enforcement trial and enforces this action. Other actions stay in Shadow until you choose them.') . '</p>'];
     }
     $form['actions']['submit']['#disabled'] = !$this->allowed($form_state);
     $form['#cache']['max-age'] = 0;
@@ -98,7 +129,7 @@ final class EnforceForm extends ConfirmFormBase {
    */
   public function validateForm(array &$form, FormStateInterface $form_state): void {
     if (!$this->allowed($form_state, TRUE)) {
-      $form_state->setErrorByName('confirm', $this->t('Enforcement is not available for this action. Check your connection and plan.'));
+      $form_state->setErrorByName('confirm', $this->t('Enforcement is not available for this action. The Decisions page shows the connection and plan; fix what it reports, then try again.'));
     }
   }
 
@@ -135,6 +166,33 @@ final class EnforceForm extends ConfirmFormBase {
     }
     $this->messenger()->addStatus($this->t('@action now uses Enforce.', ['@action' => Activity::LABELS[$this->action]]));
     $form_state->setRedirect('decionis.decisions');
+  }
+
+  /**
+   * What enforcing this action means, in the order an operator asks.
+   *
+   * @return list<\Drupal\Core\StringTranslation\TranslatableMarkup>
+   *   Plain statements: outcome, approval path, outage, staff view, undo.
+   */
+  private function changes(string $action): array {
+    /** @var \Drupal\decionis\Gate\Settings $settings */
+    $settings = \Drupal::service(Settings::class);
+    $holds = \Drupal::hasService(Holds::class) ? \Drupal::service(Holds::class) : NULL;
+    $items = [$this->t('When the policy says halt, the action does not run.')];
+    $items[] = match (TRUE) {
+      $action === 'order_acceptance' => $this->t('Checkout never waits for an approver: an order that needs approval proceeds and is logged.'),
+      $holds instanceof Holds && $holds->supports($action) => $this->t('When it needs approval, the action waits on the Pending approvals page until an approver decides in Decionis Commerce.'),
+      default => $this->t('This action has no approval path in Drupal, so an outcome that needs approval halts it instead.'),
+    };
+    $items[] = match (TRUE) {
+      $action === 'order_acceptance' => $this->t('If Decionis Commerce cannot answer in time, checkout proceeds and the order is logged as unchecked, unless an owner has set safe mode to Halt.'),
+      $action === 'agent_tool' => $this->t('If Decionis Commerce cannot answer, the agent tool call is halted.'),
+      $settings->failure($action) === 'open' => $this->t('If Decionis Commerce cannot answer, the action runs and is logged as unchecked. <a href=":settings">Change this under Shadow and Enforce on the settings page</a>.', [':settings' => Url::fromRoute('decionis.settings', [], ['fragment' => 'edit-modes'])->toString()]),
+      default => $this->t('If Decionis Commerce cannot answer, the action is halted. <a href=":settings">Change this under Shadow and Enforce on the settings page</a>.', [':settings' => Url::fromRoute('decionis.settings', [], ['fragment' => 'edit-modes'])->toString()]),
+    };
+    $items[] = $this->t('Staff who are stopped see “Halted by your Decionis Commerce policy” with the reason, or “This action is paused for approval and has not run.”');
+    $items[] = $this->t('To undo, choose Return to Shadow on the <a href=":decisions">Decisions</a> or <a href=":settings">Settings</a> page. Other actions keep their current mode.', [':decisions' => Url::fromRoute('decionis.decisions')->toString(), ':settings' => Url::fromRoute('decionis.settings')->toString()]);
+    return $items;
   }
 
   /**

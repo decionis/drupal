@@ -43,10 +43,10 @@ final class ToolsTest extends CommerceBrowserTestBase {
     $this->drupalGet('/admin/commerce/decionis/sandbox');
     $this->assertSession()->statusCodeEquals(200);
     $this->submitForm([], 'Run local sandbox');
-    $this->assertSession()->pageTextContains('Local sandbox complete');
+    $this->assertSession()->pageTextContains('Sandbox complete');
     $this->assertSession()->pageTextContains('BOUNDARY HOLDS');
-    $this->assertSession()->pageTextContains('sandbox, not production evidence');
-    $this->assertSession()->pageTextContains('demo authority');
+    $this->assertSession()->pageTextContains('synthetic orders, not production evidence');
+    $this->assertSession()->pageTextContains('a local demo signer, not your workspace policy');
     \Drupal::state()->resetCache();
     $report = \Drupal::state()->get(SandboxForm::STATE);
     $this->assertCount(7, $report['scenarios']);
@@ -65,19 +65,23 @@ final class ToolsTest extends CommerceBrowserTestBase {
     try {
       file_put_contents($file, "sku,cost,currency\nIMPORT-NGN,600,EUR\n");
       $this->drupalGet('/admin/commerce/decionis/cost-import');
-      $this->submitForm(['files[csv]' => $file], 'Import costs');
+      $this->submitForm(['files[csv]' => $file], 'Check file');
       $this->assertSession()->pageTextContains('different currency');
       $this->assertTrue($this->current($variation)->get(CostFields::FIELD)->isEmpty());
       file_put_contents($file, "sku,cost,currency\nIMPORT-NGN,600,NGN\n");
       $this->drupalGet('/admin/commerce/decionis/cost-import');
-      $this->submitForm(['files[csv]' => $file], 'Import costs');
+      $this->submitForm(['files[csv]' => $file], 'Check file');
+      // The preview says what changes, and nothing is saved before confirming.
+      $this->assertSession()->pageTextContains('This file sets 1 costs: 1 new, 0 replacing a different cost, 0 unchanged.');
+      $this->assertTrue($this->current($variation)->get(CostFields::FIELD)->isEmpty());
+      $this->submitForm([], 'Import 1 cost');
       $this->assertSession()->pageTextContains('Cost set on 1 variations.');
       $cost = $this->current($variation)->get(CostFields::FIELD)->first()->getValue();
       $this->assertEqualsWithDelta(600.0, (float) $cost['number'], 0.00001);
       $this->assertSame('NGN', $cost['currency_code']);
       file_put_contents($file, "sku,cost\nIMPORT-NGN,500\nIMPORT-NGN,1\n");
       $this->drupalGet('/admin/commerce/decionis/cost-import');
-      $this->submitForm(['files[csv]' => $file], 'Import costs');
+      $this->submitForm(['files[csv]' => $file], 'Check file');
       $this->assertSession()->pageTextContains('invalid or repeated');
       $this->assertEqualsWithDelta(600.0, (float) $this->current($variation)->get(CostFields::FIELD)->first()->getValue()['number'], 0.00001);
     }

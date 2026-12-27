@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\decionis\Unit;
 
 use Decionis\Client\Dossier\Record;
+use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\decionis\Report\Evidence;
 use Drupal\decionis\Report\Reasons;
 use Drupal\Tests\UnitTestCase;
@@ -45,12 +46,20 @@ final class EvidenceTest extends UnitTestCase {
    * All starter codes have explanations; unknown codes remain plain text.
    */
   public function testKnownAndUnknownReasons(): void {
-    foreach (array_keys(Reasons::TEXT) as $code) {
+    $container = new ContainerBuilder();
+    $container->set('string_translation', $this->getStringTranslationStub());
+    \Drupal::setContainer($container);
+    foreach (array_keys(Reasons::texts()) as $code) {
       $this->assertNotSame($code, Reasons::text($code));
     }
-    $this->assertSame('<unknown-rule>', Reasons::text('<unknown-rule>'));
+    // The rule name stays visible, inside a sentence, and is never markup.
+    $this->assertSame('Your workspace rule <unknown-rule> applied.', Reasons::text('<unknown-rule>'));
+    $this->assertSame('Decionis Commerce reported NEW_GATE_CODE.', Reasons::text('NEW_GATE_CODE'));
     $this->assertStringContainsString('payment’s cumulative refunded amount', Reasons::join(['refund_over_unattended_limit'], TRUE));
     $this->assertStringContainsString('This refund', Reasons::join(['refund_over_unattended_limit']));
+    // A failed run explains itself and says what to do next.
+    $this->assertStringContainsString('ask for a new approval', Reasons::text('CLAIM_REFUSED'));
+    $this->assertStringContainsString('Request approval again', Reasons::text('APPROVAL_UNAVAILABLE'));
   }
 
 }

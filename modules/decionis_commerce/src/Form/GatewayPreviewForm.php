@@ -25,13 +25,14 @@ final class GatewayPreviewForm extends FormBase {
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state): array {
-    $form['intro'] = ['#markup' => '<p>' . $this->t('Preview the same steps as drush decionis:gateway-setup --dry-run. Setup remains a host/Drush operation. This form only describes the plan; it does not write files, start services or move payment keys. All secrets are redacted.') . '</p>'];
+    $form['#attached']['library'][] = 'decionis/admin';
+    $form['intro'] = ['#markup' => '<p>' . $this->t('Preview the same steps as vendor/bin/drush decionis:gateway-setup --dry-run. Setup remains a host/Drush operation. This form only describes the plan; it does not write files, start services or move payment keys. All secrets are redacted.') . '</p>'];
     $form['tier'] = ['#type' => 'select', '#title' => $this->t('Host installation tier'), '#options' => ['root' => $this->t('Root / sudo system service'), 'separate' => $this->t('Separate AgentSafe user'), 'web' => $this->t('Drupal’s own user (limited isolation)')], '#default_value' => 'separate'];
     $form['gateway'] = ['#type' => 'textfield', '#title' => $this->t('Fincra gateway id'), '#description' => $this->t('Optional if this site has only one Fincra gateway.'), '#maxlength' => 128];
     $form['user'] = ['#type' => 'textfield', '#title' => $this->t('AgentSafe system user'), '#default_value' => 'agentsafe', '#required' => TRUE, '#maxlength' => 32];
     $form['home'] = ['#type' => 'textfield', '#title' => $this->t('AgentSafe user’s home directory'), '#default_value' => '/home/agentsafe', '#required' => TRUE, '#maxlength' => 200];
     $form['port'] = ['#type' => 'number', '#title' => $this->t('Loopback port'), '#default_value' => 18080, '#min' => 1024, '#max' => 65535, '#required' => TRUE];
-    $form['actions']['preview'] = ['#type' => 'submit', '#value' => $this->t('Preview dry-run plan')];
+    $form['actions']['preview'] = ['#type' => 'submit', '#value' => $this->t('Preview dry-run plan'), '#button_type' => 'primary'];
     $plan = $form_state->get('plan');
     if (is_string($plan)) {
       $form['plan'] = ['#type' => 'html_tag', '#tag' => 'pre', '#value' => htmlspecialchars($plan, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')];
